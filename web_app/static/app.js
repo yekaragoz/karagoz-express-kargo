@@ -25,6 +25,8 @@ const S = {
   prefetch: new Map(), // takip_no -> {ts, data}
   geo: null,
   geoPaths: null,
+  geoRadarPaths: null,
+  radar: null,
   opRows: [],
   opPage: 1,
   opSmart: null,
@@ -36,7 +38,7 @@ const NAV_CATALOG = [
   ["dashboard", "📊", "Ana Panel", "81 İl Canlı Lojistik Operasyon Özeti"],
   ["courier_panel", "🛵", "Zimmetli Kargolarım", "Akıllı dağıtım sırası, 4 haneli PIN ve dijital imza"],
   ["tracking", "🧭", "Kargo Sorgulama & Rota", "RAM önbellekli takip, rota haritası ve hareket çizelgesi"],
-  ["radar", "🛰️", "Canlı Filo Radarı", "Gerçek 81 il haritasında tüm aktif kargolar"],
+  ["radar", "🛰️", "Canlı Filo Radarı", "Gerçek 81 il sınırlı GeoJSON haritada tüm aktif kargo ve araçların anlık takibi"],
   ["operations", "🚚", "Operasyon & Liste", "Filtreli liste, akıllı arama ve operasyon güncelleme"],
   ["new_shipment", "📦", "Yeni Kargo Oluştur", "Haversine mesafe, otomatik takip no ve canlı tarife"],
   ["quick_scan", "⚡", "Hızlı Okut-Geç", "Seri barkod kabul / sevkiyat istasyonu"],
@@ -167,7 +169,7 @@ function rerenderVisibleMaps() {
     const el = $(id);
     if (!el || !el.isConnected) return;
     if (cfg.kind === "route") renderRouteMap(el, cfg.stops, cfg.durum);
-    else if (cfg.kind === "radar") renderRadarMap(el, cfg.points);
+    else if (cfg.kind === "radar") renderRadarMap(el, cfg.points, cfg.selected, cfg.hubEdges);
   });
 }
 function toggleTheme() {
@@ -497,32 +499,189 @@ async function renderRouteMap(container, stops, durum) {
   }
 }
 
-async function renderRadarMap(container, points) {
+const RMAP_W = 860;
+const RMAP_H = 580;
+const RLON0 = 25.4;
+const RLON1 = 45.2;
+const RLAT0 = 35.3;
+const RLAT1 = 42.65;
+const rProjX = (lon) => ((lon - RLON0) / (RLON1 - RLON0)) * RMAP_W;
+const rProjY = (lat) => ((RLAT1 - lat) / (RLAT1 - RLAT0)) * RMAP_H;
+
+async function loadGeoRadar() {
+  if (S.geoRadarPaths) return S.geoRadarPaths;
+  if (!S.geo) {
+    const r = await fetch("/assets/turkey_provinces.geojson");
+    S.geo = await r.json();
+  }
+  S.geoRadarPaths = S.geo.features.map((f) => {
+    const polys = f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates];
+    let d = "";
+    polys.forEach((poly) =>
+      poly.forEach((ring) => {
+        ring.forEach(([x, y], i) => {
+          d += `${i === 0 ? "M" : "L"}${rProjX(x).toFixed(1)},${rProjY(y).toFixed(1)}`;
+        });
+        d += "Z";
+      })
+    );
+    return { name: f.properties.name, plaka: f.properties.plaka, bolge: f.properties.bolge, d };
+  });
+  return S.geoRadarPaths;
+}
+
+function curvedRadarArcPath(lon1, lat1, lon2, lat2, bend = 0.14) {
+  const dx = lon2 - lon1;
+  const dy = lat2 - lat1;
+  const dist = Math.hypot(dx, dy);
+  const x1 = rProjX(lon1);
+  const y1 = rProjY(lat1);
+  const x2 = rProjX(lon2);
+  const y2 = rProjY(lat2);
+  if (dist < 0.01) return `M${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)}`;
+  let nx = -dy / dist;
+  let ny = dx / dist;
+  if (ny < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const cx = (lon1 + lon2) / 2 + nx * dist * bend;
+  const cy = (lat1 + lat2) / 2 + ny * dist * bend;
+  return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${rProjX(cx).toFixed(1)},${rProjY(cy).toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+}
+
+function radarPinColor(p) {
+  if (p.is_delayed || p.durum === "Teslim Edilemedi") return "#E11D48";
+  if ((p.ozel_etiketler || "").includes("Soğuk Zincir")) return "#0EA5E9";
+  if (p.durum === "Dağıtıma Çıktı") return "#F59E0B";
+  return "#EA580C";
+}
+
+async function renderRadarMap(container, points, selected = null, hubEdges = []) {
   if (!container || !container.isConnected) return;
-  if (container.id) S.maps[container.id] = { kind: "radar", points };
-  const paths = await loadGeo();
+  if (container.id) S.maps[container.id] = { kind: "radar", points, selected, hubEdges };
+  const paths = await loadGeoRadar();
   if (!container.isConnected) return;
-  const c = mapColors();
-  const counts = {};
-  points.forEach((p) => (counts[p.mevcut_il] = (counts[p.mevcut_il] || 0) + 1));
-  const maxC = Math.max(1, ...Object.values(counts));
-  let svg = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" xmlns="http://www.w3.org/2000/svg">`;
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  const seaBg = dark ? "#131C26" : "#D8E8F4";
+  const landBase = dark ? "#2B2521" : "#EFE7DA";
+  const landWarm = dark ? "#3C2D22" : "#F6DEC7";
+  const landHot = dark ? "#52321E" : "#F2C6A0";
+  const borderClr = dark ? "#574D45" : "#B8ABA0";
+  const seaTxt = dark ? "#3E5469" : "#7A9BB5";
+  const netClr = dark ? "#786B61" : "#9A8B7E";
+  const hlEdge = dark ? "#FFFFFF" : "#1C1917";
+  const hubTxt = dark ? "#FAF7F2" : "#1C1917";
+  const hubStroke = dark ? "#141210" : "#FFFFFF";
+
+  const activeCounts = {};
+  (points || []).forEach((p) => {
+    activeCounts[p.mevcut_il] = (activeCounts[p.mevcut_il] || 0) + 1;
+  });
+
+  const hl = {};
+  if (selected) {
+    hl[selected.gonderici_il] = dark ? "#16A34A" : "#86EFAC";
+    hl[selected.alici_il] = dark ? "#E11D48" : "#FDA4AF";
+    hl[selected.mevcut_il] = dark ? "#EA580C" : "#FDBA74";
+  }
+
+  let svg = `<svg viewBox="0 0 ${RMAP_W} ${RMAP_H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gerçek 81 İl Canlı Operasyon Radarı">`;
+  svg += `<rect width="${RMAP_W}" height="${RMAP_H}" fill="${seaBg}"/>`;
+
+  // Deniz filigran isimleri (turkey_map.py ile birebir koordinat)
+  svg += `<text x="${rProjX(34.5).toFixed(1)}" y="${rProjY(42.32).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" letter-spacing="1.2" fill="${seaTxt}" opacity="0.74">KARADENİZ</text>`;
+  svg += `<text x="${rProjX(32.5).toFixed(1)}" y="${rProjY(35.62).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" letter-spacing="1.2" fill="${seaTxt}" opacity="0.74">AKDENİZ</text>`;
+  svg += `<text x="${rProjX(25.95).toFixed(1)}" y="${rProjY(39.45).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="1.2" fill="${seaTxt}" opacity="0.74">EGE</text>`;
+
+  // 81 İl çokgenleri (önce normal iller, sonra seçili kargonun vurgulanan illeri)
+  const hlPaths = [];
   paths.forEach((p) => {
-    const n = counts[p.name] || 0;
-    const fill = n ? `rgba(234,88,12,${0.25 + 0.6 * (n / maxC)})` : c.land;
-    svg += `<path d="${p.d}" fill="${fill}" stroke="${c.border}" stroke-width="0.6"><title>${esc(p.plaka)} ${esc(p.name)} • ${n} aktif kargo</title></path>`;
+    const n = activeCounts[p.name] || 0;
+    if (hl[p.name]) {
+      hlPaths.push({ p, n, fc: hl[p.name] });
+    } else {
+      const fc = n >= 3 ? landHot : n >= 1 ? landWarm : landBase;
+      svg += `<path d="${p.d}" fill="${fc}" stroke="${borderClr}" stroke-width="0.75"><title>${esc(p.plaka)} ${esc(p.name)} • ${n} aktif kargo</title></path>`;
+    }
   });
-  points.slice(0, 120).forEach((p) => {
-    const x1 = projX(p.origin_coords[1]), y1 = projY(p.origin_coords[0]);
-    const x2 = projX(p.dest_coords[1]), y2 = projY(p.dest_coords[0]);
-    svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${p.is_delayed ? "#E11D48" : "#0D9488"}" stroke-width="1" opacity="0.35"/>`;
+  hlPaths.forEach(({ p, n, fc }) => {
+    svg += `<path d="${p.d}" fill="${fc}" stroke="${hlEdge}" stroke-width="1.8" stroke-linejoin="round"><title>${esc(p.plaka)} ${esc(p.name)} • ${n} aktif kargo</title></path>`;
   });
-  points.forEach((p, i) => {
-    const jx = ((i * 37) % 13) - 6, jy = ((i * 53) % 11) - 5;
-    svg += `<circle cx="${projX(p.lon) + jx}" cy="${projY(p.lat) + jy}" r="5.5" fill="${p.is_delayed ? "#E11D48" : esc(p.status_color)}" stroke="#fff" stroke-width="1.5" style="cursor:pointer" onclick="openTrackingFor('${esc(p.takip_no)}')"><title>${esc(p.takip_no)} • ${esc(p.durum)} • ${esc(p.gonderici_il)} → ${esc(p.alici_il)} • ${esc(p.arac_plaka || "-")}</title></circle>`;
+
+  // Aktarma merkezi omurga ağı (noktalı çizgiler)
+  (hubEdges || []).forEach(([la1, lo1, la2, lo2]) => {
+    svg += `<line x1="${rProjX(lo1).toFixed(1)}" y1="${rProjY(la1).toFixed(1)}" x2="${rProjX(lo2).toFixed(1)}" y2="${rProjY(la2).toFixed(1)}" stroke="${netClr}" stroke-width="0.95" stroke-dasharray="2.5 4" opacity="0.45"/>`;
   });
+
+  // Kargo konumlarını spiral dağıtım ile hesapla (polish_ui.py birebir)
+  const citySeen = {};
+  const plotted = (points || []).map((p) => {
+    const cnt = citySeen[p.mevcut_il] || 0;
+    citySeen[p.mevcut_il] = cnt + 1;
+    let lon = p.lon;
+    let lat = p.lat;
+    if (cnt > 0) {
+      const ang = cnt * 1.15;
+      lon += 0.24 * Math.cos(ang);
+      lat += 0.16 * Math.sin(ang);
+    }
+    return { p, lon, lat, x: rProjX(lon), y: rProjY(lat), isSel: !!(selected && selected.id === p.id) };
+  });
+
+  // Seçili olmayan kargoların arka plan ince rota yayları
+  plotted.forEach(({ p, isSel }) => {
+    if (isSel || !p.origin_coords || !p.dest_coords) return;
+    const dPath = curvedRadarArcPath(p.origin_coords[1], p.origin_coords[0], p.dest_coords[1], p.dest_coords[0], 0.10);
+    svg += `<path d="${dPath}" fill="none" stroke="#EA580C" stroke-width="0.85" opacity="0.22"/>`;
+  });
+
+  // 10 ana aktarma merkez ismi (polish_ui.py ile birebir liste ve konum)
+  const hubs = ["İstanbul", "Ankara", "İzmir", "Antalya", "Adana", "Samsun", "Trabzon", "Diyarbakır", "Erzurum", "Van"];
+  const cm = (S.meta && S.meta.cities_meta) || {};
+  hubs.forEach((h) => {
+    const m = cm[h];
+    if (!m) return;
+    const hx = rProjX(m.lon).toFixed(1);
+    const hy = rProjY(m.lat - 0.34).toFixed(1);
+    svg += `<text x="${hx}" y="${hy}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${hubTxt}" opacity="0.88" stroke="${hubStroke}" stroke-width="2.4" paint-order="stroke">${esc(h)}</text>`;
+  });
+
+  // Seçili kargonun canlı yeşil/turkuaz rota yayları ve uç noktaları
+  const selPlotted = plotted.find((it) => it.isSel);
+  if (selPlotted && selPlotted.p.origin_coords && selPlotted.p.dest_coords) {
+    const sp = selPlotted.p;
+    const [ola, olo] = sp.origin_coords;
+    const [dla, dlo] = sp.dest_coords;
+    const d1 = curvedRadarArcPath(olo, ola, selPlotted.lon, selPlotted.lat, 0.14);
+    const d2 = curvedRadarArcPath(selPlotted.lon, selPlotted.lat, dlo, dla, 0.14);
+    svg += `<path d="${d1}" fill="none" stroke="#16A34A" stroke-width="3.2" stroke-linecap="round"/>`;
+    svg += `<path d="${d2}" fill="none" stroke="#14B8A6" stroke-width="3.0" stroke-dasharray="10 7" stroke-linecap="round"/>`;
+    svg += `<circle cx="${rProjX(olo).toFixed(1)}" cy="${rProjY(ola).toFixed(1)}" r="5.5" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.6"/>`;
+    svg += `<circle cx="${rProjX(dlo).toFixed(1)}" cy="${rProjY(dla).toFixed(1)}" r="5.5" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.6"/>`;
+  }
+
+  // Kargo işaretçi noktaları ve halkaları (seçili olan en üstte çizilir)
+  const ordered = plotted.slice().sort((a, b) => (a.isSel ? 1 : 0) - (b.isSel ? 1 : 0));
+  ordered.forEach(({ p, x, y, isSel }) => {
+    const clr = radarPinColor(p);
+    if (isSel) {
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13.5" fill="none" stroke="#14B8A6" stroke-width="2.8"/>`;
+    } else if (clr === "#E11D48") {
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10.2" fill="none" stroke="#E11D48" stroke-width="1.7" opacity="0.72"/>`;
+    }
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isSel ? 7.2 : 5.8}" fill="${clr}" stroke="#FFFFFF" stroke-width="1.5" style="cursor:pointer" onclick="selectRadarShipment(${p.id}, true)"><title>${esc(p.takip_no)} • ${esc(p.durum)} • ${esc(p.gonderici_il)} → ${esc(p.alici_il)} • ${esc(p.arac_plaka || "-")}</title></circle>`;
+  });
+
   svg += `</svg>`;
-  container.innerHTML = svg + `<div class="map-legend" style="padding:0 10px 8px"><span>🟠 İl yoğunluğu (aktif kargo)</span><span>🔴 Gecikmiş</span><span>Noktaya tıklayarak kargoyu açın</span></div>`;
+  container.innerHTML =
+    svg +
+    `<div class="radar-legend">
+      <span><i class="rleg-dot" style="background:#E11D48"></i>Gecikmiş / Başarısız</span>
+      <span><i class="rleg-dot" style="background:#F59E0B"></i>Dağıtımda</span>
+      <span><i class="rleg-dot" style="background:#0EA5E9"></i>Soğuk Zincir</span>
+      <span><i class="rleg-dot" style="background:#EA580C"></i>Yolda / Aktarma</span>
+    </div>`;
 }
 
 // ============================================================================
@@ -1033,19 +1192,159 @@ async function simulateStep(id, tn) {
   }
 }
 
-// --- 7.3 CANLI FİLO RADARI ---
+// --- 7.3 CANLI FİLO RADARI (Masaüstü polish_ui.py ile birebir tasarım) ---
+const RADAR_FILTERS = ["Tümü", "Gecikmiş", "Soğuk Zincir", "Dağıtımda", "Yolda / Aktarma"];
+
 PAGES.radar = async (root) => {
+  $("page-title").textContent = "Türkiye Geneli Canlı Filo & 81 İl Radarı";
   const d = await api("/api/radar");
   if (!root.isConnected) return;
-  const top = Object.entries(d.city_counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  S.radar = {
+    all: d.points || [],
+    filtered: d.points || [],
+    selected: null,
+    mode: "Tümü",
+    hubEdges: d.hub_edges || [],
+    counts: d,
+  };
   root.innerHTML = `
-    ${pageBanner("🛰️ 81 İL GERÇEK GEOJSON FİLO TAKİBİ", "Türkiye Geneli Canlı Filo Radarı", "Tüm aktif gönderi ve araçların 81 il üzerindeki anlık dağılımını, yoğunluk haritasını ve gecikme uyarılarını tek ekranda izleyin.", "illus_route.png", "", "var(--teal)")}
-    <div class="kpi-grid">${kpi("Aktif Kargo", d.active_count, "Haritada canlı izlenen", "#EA580C", "icon_transit.png")}${kpi("Gecikmiş Gönderi", d.delayed_count, "Kırmızı acil işaretli", "var(--danger)", "icon_delayed.png")}${kpi("Aktif İl", d.active_cities, "81 il içinden sevkiyat", "var(--teal)", "icon_delivery.png")}</div>
-    <div class="card mb12"><div id="radar-map" class="map-stage"><div class="muted" style="padding:60px;text-align:center">🛰️ Radar yükleniyor...</div></div></div>
-    <div class="grid-2"><div class="card"><h3 class="mb12">🏙️ En Yoğun İller</h3>${barRows(top)}</div>
-    <div class="card"><h3 class="mb12">🚚 Aktif Kargolar</h3><div style="max-height:360px;overflow:auto">${d.points.map((p) => `<div class="row-between card mb6" style="padding:9px"><div><b>${esc(p.takip_no)}</b> <span class="badge" style="background:${p.is_delayed ? "var(--danger)" : esc(p.status_color)}">${esc(p.durum)}</span><div class="sm muted">${esc(p.gonderici_il)} → ${esc(p.alici_il)} • Şu an: ${esc(p.mevcut_il)} • ${esc(p.arac_plaka || "-")}</div></div><button class="btn btn-sm btn-primary" onclick="openTrackingFor('${esc(p.takip_no)}')">Aç</button></div>`).join("")}</div></div></div>`;
-  setTimeout(() => renderRadarMap($("radar-map"), d.points), 20);
+    <div class="radar-top-bar">
+      <div class="radar-top-info">
+        <div class="radar-top-title">🛰️ Türkiye Geneli Canlı Filo & Kargo Radarı</div>
+        <div class="radar-top-stats">
+          Aktif Gönderi: <b>${d.active_count}</b>
+          <span class="rsep">•</span>
+          <span class="rdot" style="background:#E11D48"></span> Gecikmiş: <b>${d.delayed_count}</b>
+          <span class="rsep">•</span>
+          ❄️ Soğuk Zincir: <b>${d.cold_count || 0}</b>
+          <span class="rsep">•</span>
+          <span class="rdot" style="background:#F59E0B"></span> Dağıtımda: <b>${d.out_count || 0}</b>
+          <span class="rsep">•</span>
+          🚛 Seferde Araç: <b>${d.active_vehicles || 0}</b>
+        </div>
+      </div>
+      <div class="radar-seg" id="radar-seg">
+        ${RADAR_FILTERS.map((f) => `<button type="button" class="radar-seg-btn${f === "Tümü" ? " active" : ""}" data-mode="${esc(f)}" onclick="setRadarFilter('${esc(f)}')">${esc(f)}</button>`).join("")}
+      </div>
+    </div>
+    <div class="radar-grid">
+      <div class="radar-map-card">
+        <div id="radar-map-title" class="radar-map-title">Gerçek 81 İl Canlı Operasyon Radarı — ${d.active_count} Aktif Kargo (Tıklayarak İnceleyin)</div>
+        <div id="radar-map" class="radar-map-stage"><div class="muted" style="padding:80px 20px;text-align:center">🛰️ 81 il haritası yükleniyor...</div></div>
+      </div>
+      <div class="radar-right-col">
+        <div class="radar-tbl-wrap">
+          <table class="radar-tbl">
+            <thead>
+              <tr><th>Takip No</th><th>Mevcut İl</th><th>Durum</th><th>Plaka</th><th>Zaman</th></tr>
+            </thead>
+            <tbody id="radar-tbody"></tbody>
+          </table>
+        </div>
+        <div id="radar-det" class="radar-det-card">
+          <div class="radar-det-title">📍 Haritadan veya listeden kargo seçiniz</div>
+          <div class="radar-det-body">Aktif gönderilerin canlı konumu, araç doluluğu ve gecikme bilgisi burada görüntülenir.</div>
+        </div>
+      </div>
+    </div>`;
+  setRadarFilter("Tümü");
 };
+
+function setRadarFilter(mode) {
+  const st = S.radar;
+  if (!st) return;
+  st.mode = mode;
+  document.querySelectorAll("#radar-seg .radar-seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mode === mode);
+  });
+  st.filtered = st.all.filter((s) => {
+    if (mode === "Gecikmiş") return s.is_delayed || s.durum === "Teslim Edilemedi";
+    if (mode === "Soğuk Zincir") return (s.ozel_etiketler || "").includes("Soğuk Zincir");
+    if (mode === "Dağıtımda") return s.durum === "Dağıtıma Çıktı";
+    if (mode === "Yolda / Aktarma") return ["Çıkış Şubesinden Yola Çıktı", "Aktarma Merkezinde", "Varış Şubesinde"].includes(s.durum);
+    return true;
+  });
+  const titleEl = $("radar-map-title");
+  if (titleEl) {
+    titleEl.textContent = `Gerçek 81 İl Canlı Operasyon Radarı — ${st.filtered.length} Aktif Kargo (Tıklayarak İnceleyin)`;
+  }
+  renderRadarTable();
+  if (st.filtered.length) {
+    selectRadarShipment(st.filtered[0].id, false);
+  } else {
+    st.selected = null;
+    const det = $("radar-det");
+    if (det) {
+      det.innerHTML = `
+        <div class="radar-det-title">Bu filtrede aktif kargo bulunamadı</div>
+        <div class="radar-det-body">Diğer radar filtrelerini deneyebilirsiniz.</div>`;
+    }
+    renderRadarMap($("radar-map"), [], null, st.hubEdges);
+  }
+}
+
+function renderRadarTable() {
+  const st = S.radar;
+  const tb = $("radar-tbody");
+  if (!st || !tb) return;
+  const selId = st.selected ? st.selected.id : null;
+  tb.innerHTML =
+    st.filtered
+      .map((s) => {
+        const cls = [
+          s.is_delayed ? "radar-row-delayed" : s.durum === "Dağıtıma Çıktı" ? "radar-row-out" : "",
+          s.id === selId ? "radar-row-sel" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return `<tr data-rid="${s.id}" class="${cls}" onclick="selectRadarShipment(${s.id}, false)" ondblclick="openTrackingFor('${esc(s.takip_no)}')">
+          <td title="${esc(s.takip_no)}"><b>${esc(s.takip_no)}</b></td>
+          <td title="${esc(s.mevcut_il)}">${esc(s.mevcut_il)}</td>
+          <td title="${esc(s.durum)}">${esc(s.durum)}</td>
+          <td title="${esc(s.arac_plaka || "-")}">${esc(s.arac_plaka || "-")}</td>
+          <td title="${esc(s.delay_text || "-")}">${esc(s.delay_text || "-")}</td>
+        </tr>`;
+      })
+      .join("") || `<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">Bu filtrede kargo yok.</td></tr>`;
+}
+
+function selectRadarShipment(id, fromMap = false) {
+  const st = S.radar;
+  if (!st) return;
+  const sh = st.filtered.find((x) => x.id === id) || st.all.find((x) => x.id === id);
+  if (!sh) return;
+  st.selected = sh;
+
+  document.querySelectorAll("#radar-tbody tr").forEach((tr) => {
+    const match = Number(tr.dataset.rid) === sh.id;
+    tr.classList.toggle("radar-row-sel", match);
+    if (match && fromMap) tr.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+
+  const vehTxt = sh.arac_plaka
+    ? sh.arac_tipi
+      ? `${sh.arac_plaka} (${sh.arac_tipi} • Doluluk %${sh.arac_doluluk ?? 0})`
+      : sh.arac_plaka
+    : "-";
+
+  const det = $("radar-det");
+  if (det) {
+    det.innerHTML = `
+      <div class="radar-det-title" style="color:${sh.is_delayed ? "var(--danger)" : "var(--accent)"}">📦 ${esc(sh.takip_no)} &nbsp;•&nbsp; ${esc(sh.gonderici_il)} → ${esc(sh.alici_il)}</div>
+      <div class="radar-det-body">
+        <div>Durum: <b>${esc(sh.durum)}</b> &nbsp;|&nbsp; Zaman: <b>${esc(sh.delay_text)}</b></div>
+        <div>Mevcut Konum: ${esc(sh.mevcut_il)} — ${esc(sh.mevcut_sube)}</div>
+        <div>Araç: ${esc(vehTxt)} &nbsp;|&nbsp; Kurye: ${esc(sh.kurye_adi || "-")}</div>
+        <div>Alıcı: ${esc(sh.alici_ad)} (${esc(sh.alici_tel)}) &nbsp;|&nbsp; Etiket: ${esc(sh.ozel_etiketler || "Standart")}</div>
+        <div>ETA: ${esc(sh.eta_tr)} &nbsp;|&nbsp; Ücret: <b>${esc(sh.ucret_tr)}</b></div>
+      </div>
+      <div class="radar-det-btns">
+        <button class="btn btn-primary" onclick="openTrackingFor('${esc(sh.takip_no)}')">🧭 Rota & Simülasyona Git</button>
+        <button class="btn btn-teal" onclick="downloadFile('/api/shipments/${sh.id}/invoice.pdf')">🧾 KDV'li Fatura PDF</button>
+      </div>`;
+  }
+  renderRadarMap($("radar-map"), st.filtered, sh, st.hubEdges);
+}
 
 // --- 7.4 OPERASYON & LİSTE ---
 PAGES.operations = async (root) => {

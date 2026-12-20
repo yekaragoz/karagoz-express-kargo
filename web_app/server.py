@@ -39,6 +39,7 @@ if PROJECT_DIR not in sys.path:
     sys.path.insert(0, PROJECT_DIR)
 
 from cities_tr import (
+    HUB_EDGES,
     TURKEY_CITIES,
     TURKEY_REGIONS,
     TURKEY_SORTED_CITIES,
@@ -1193,6 +1194,7 @@ def api_courier_complete(kargo_id: int, body: CourierCompleteIn, actor: Dict[str
 def api_radar(actor: Dict[str, Any] = Depends(require_staff_or_admin)):
     s = get_svc()
     active = [sh for sh in s.db.get_all_shipments() if sh["durum"] != "Teslim Edildi"]
+    vehicles_map = {v["plaka"].upper(): v for v in s.db.get_all_vehicles()}
     points = []
     city_counts: Dict[str, int] = {}
     for sh in active:
@@ -1203,29 +1205,48 @@ def api_radar(actor: Dict[str, Any] = Depends(require_staff_or_admin)):
         o_coords = list(TURKEY_CITIES[sh["gonderici_il"]][:2]) if sh["gonderici_il"] in TURKEY_CITIES else [lat, lon]
         d_coords = list(TURKEY_CITIES[sh["alici_il"]][:2]) if sh["alici_il"] in TURKEY_CITIES else [lat, lon]
         city_counts[city] = city_counts.get(city, 0) + 1
+        rt, dl = get_delay_or_remaining_text(sh)
+        veh = vehicles_map.get((sh.get("arac_plaka") or "").upper())
         points.append({
             "id": sh["id"],
             "takip_no": sh["takip_no"],
             "durum": sh["durum"],
             "status_color": STATUS_COLORS.get(sh["durum"], "#EA580C"),
-            "is_delayed": is_shipment_delayed(sh),
+            "is_delayed": dl,
+            "delay_text": rt,
             "mevcut_il": city,
             "mevcut_sube": sh["mevcut_sube"],
             "gonderici_il": sh["gonderici_il"],
             "alici_il": sh["alici_il"],
             "arac_plaka": sh.get("arac_plaka", ""),
+            "arac_tipi": veh["arac_tipi"] if veh else "",
+            "arac_doluluk": round(float(veh["doluluk_yuzde"]), 0) if veh else None,
             "kurye_adi": sh.get("kurye_adi", ""),
+            "alici_ad": sh.get("alici_ad", ""),
+            "alici_tel": sh.get("alici_tel", ""),
+            "ozel_etiketler": sh.get("ozel_etiketler", "") or "",
+            "eta_tr": format_dt_tr(sh.get("tahmini_teslimat")),
+            "ucret_tr": format_tl(float(sh.get("ucret") or 0.0)),
             "lat": lat,
             "lon": lon,
             "origin_coords": o_coords,
             "dest_coords": d_coords,
             "plate": plate,
         })
+    hub_edges = [
+        [TURKEY_CITIES[u][0], TURKEY_CITIES[u][1], TURKEY_CITIES[v][0], TURKEY_CITIES[v][1]]
+        for u, v, _w in HUB_EDGES
+        if u in TURKEY_CITIES and v in TURKEY_CITIES
+    ]
     return {
         "active_count": len(points),
         "delayed_count": sum(1 for p in points if p["is_delayed"]),
+        "cold_count": sum(1 for p in points if "Soğuk Zincir" in (p["ozel_etiketler"] or "")),
+        "out_count": sum(1 for p in points if p["durum"] == "Dağıtıma Çıktı"),
+        "active_vehicles": sum(1 for v in vehicles_map.values() if v["durum"] == "Seferde"),
         "active_cities": len(city_counts),
         "city_counts": city_counts,
+        "hub_edges": hub_edges,
         "points": points,
     }
 
