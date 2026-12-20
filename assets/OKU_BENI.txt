@@ -1,0 +1,17 @@
+KARAGÖZ EXPRESS — GÖRSEL VE İKON KLASÖRÜ (assets/)
+============================================================
+Bu klasördeki herhangi bir PNG dosyasını kendi görselinizle
+değiştirdiğinizde uygulama otomatik olarak sizin görselinizi kullanır.
+Program mevcut dosyaların üzerine yazmaz.
+
+• banner_dark.png      : Ana sayfa koyu tema karşılama banner arka planı (1280x210)
+• banner_light.png     : Ana sayfa açık tema karşılama banner arka planı (1280x210)
+• hero_truck.png       : Ana sayfa karşılama kargo kamyonu illüstrasyonu (360x180, şeffaf PNG)
+• illus_route.png      : Türkiye rota & aktarma ağı illüstrasyonu (260x130, şeffaf PNG)
+• illus_package.png    : Güvenli teslimat & barkodlu koli illüstrasyonu (220x130, şeffaf PNG)
+• icon_total.png       : KPI Kart İkonu: Toplam Kargo (128x128)
+• icon_transit.png     : KPI Kart İkonu: Yolda / Aktarmada (128x128)
+• icon_delivery.png    : KPI Kart İkonu: Dağıtımda (128x128)
+• icon_delivered.png   : KPI Kart İkonu: Bugün Teslim Edilen (128x128)
+• icon_delayed.png     : KPI Kart İkonu: Gecikmiş Gönderi (128x128)
+• icon_revenue.png     : KPI Kart İkonu: Toplam Kargo Geliri (128x128)

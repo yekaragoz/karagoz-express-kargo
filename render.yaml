@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: karagoz-express-kargo
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: KRG_SECRET_KEY
+        generateValue: true
+      - key: KRG_CORS_ORIGINS
+        value: "*"
+      - key: KRG_ENABLE_DEMO
+        value: "1"

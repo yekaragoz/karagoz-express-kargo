@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+backups/
+deliveries/
+claim_photos/
+dist/
+build/
+*.spec
+.env
+.venv/
+venv/
+assets/recent_tracking_cache.json

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#EA580C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Karagöz Express" />
+  <title>Karagöz Express Lojistik | 81 İl Kargo Takip &amp; Yönetim Portalı</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="stylesheet" href="/static/style.css?v=1" />
+</head>
+<body>
+  <!-- ====================================================================== -->
+  <!-- 0ms AÇILIŞ EKRANI: ANINDA KARGO TAKİP + KURUMSAL GİRİŞ / KAYIT / DEMO -->
+  <!-- ====================================================================== -->
+  <section id="portal-view" class="portal-wrap">
+    <header class="portal-top">
+      <div class="brand-inline">
+        <img src="/logo.png" alt="Karagöz Express" class="brand-logo" />
+        <div>
+          <div class="brand-name">KARAGÖZ EXPRESS LOJİSTİK</div>
+          <div class="brand-sub">81 İl Kurumsal Kargo Takip, Rota &amp; Filo Platformu</div>
+        </div>
+      </div>
+      <div class="portal-actions">
+        <span id="srv-pill" class="srv-pill srv-wait">🟡 Sunucu kontrol ediliyor...</span>
+        <button id="portal-theme-btn" type="button" class="btn btn-ghost btn-sm" onclick="toggleTheme()">☀️ Açık Tema</button>
+        <button type="button" class="btn btn-ghost btn-sm desktop-only" onclick="toggleFullscreen()">⛶ Tam Ekran</button>
+        <button id="install-btn-portal" type="button" class="btn btn-teal btn-sm hidden">📲 Uygulamayı Yükle</button>
+      </div>
+    </header>
+
+    <!-- 0ms ANINDA KARGO TAKİP KUTUSU (PREFETCH + LOCALSTORAGE + SWR) -->
+    <div class="track-hero card">
+      <div class="track-hero-head">
+        <div>
+          <span class="tag-copper">⚡ 0ms ANINDA TAKİP • 60s RAM ÖNBELLEK + UNIQUE INDEX</span>
+          <h1>Kargonuz Nerede? Anında Sorgulayın</h1>
+          <p class="muted">Takip numaranızı yazarken veya yapıştırırken arka planda ön yükleme başlar; son aramalarınız cihazınızda saklanır.</p>
+        </div>
+        <img src="/assets/hero_truck.png" alt="Karagöz Express Filo" class="hero-illus desktop-only" loading="lazy" />
+      </div>
+
+      <form id="pub-track-form" class="track-search-row" onsubmit="handlePublicTrack(event)">
+        <input
+          id="pub-track-input"
+          type="text"
+          class="track-input"
+          placeholder="Takip numarası girin veya yapıştırın (Örn. KRG-2026-...)"
+          autocomplete="off"
+          oninput="schedulePublicPrefetch()"
+        />
+        <button type="submit" class="btn btn-primary btn-lg">🔍 Sorgula</button>
+        <button type="button" class="btn btn-teal btn-lg" onclick="openDesiCalculator()">📐 Desi &amp; Fiyat</button>
+      </form>
+
+      <div class="chip-bar">
+        <span id="pub-prefetch-badge" class="prefetch-hint"></span>
+        <div id="pub-recent-chips" class="chips-group"></div>
+        <div id="pub-sample-chips" class="chips-group"></div>
+      </div>
+
+      <div id="pub-track-result" class="pub-result hidden"></div>
+    </div>
+
+    <!-- ALT 2 SÜTUN: MARKA / VİTRİN DEMO + GİRİŞ / KAYIT -->
+    <div class="portal-grid">
+      <div class="card showcase-card">
+        <span class="tag-teal">🗺️ 01 ADANA'DAN 81 DÜZCE'YE GERÇEK HARİTA &amp; HAVERSİNE AĞI</span>
+        <h2>Uçtan Uca Lojistik Operasyon Platformu</h2>
+        <ul class="feature-list">
+          <li>🧭 <b>Gerçek 81 İl GeoJSON Haritası:</b> Aktarma rota simülasyonu ve Canlı Filo Radarı</li>
+          <li>🔐 <b>3 Rollü Yetkilendirme:</b> Yönetici, Şube Personeli ve Dijital İmzalı Kurye Paneli</li>
+          <li>📋 <b>Kurumsal Modüller:</b> Sefer Manifestosu, Kurumsal Cari, COD Mutabakat ve Hasar/İade</li>
+          <li>📊 <b>Yerel AI Analitik:</b> Gecikme riski tahmini, SLA karnesi, net kâr ve PDF/Excel raporlama</li>
+        </ul>
+
+        <div class="demo-box">
+          <div class="demo-title">🎮 Vitrin Demo Modu — Şifresiz Tek Tıkla İnceleyin</div>
+          <p class="muted sm">Tüm 81 il örnek kargoları, seferler, cari hesaplar ve grafikler hazır yüklüdür. Bulut ortamında her saat başı otomatik temizlenir.</p>
+          <div class="demo-btns">
+            <button type="button" class="btn btn-primary" onclick="demoLogin('admin')">🛡️ Yönetici Demosu</button>
+            <button type="button" class="btn btn-teal" onclick="demoLogin('staff')">🏢 Şube Personeli</button>
+            <button type="button" class="btn btn-amber" onclick="demoLogin('courier')">🛵 Kurye Demosu</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card auth-card">
+        <div class="auth-tabs">
+          <button id="atab-login" type="button" class="tab-pill active" onclick="switchAuthTab('login')">🔐 Giriş Yap</button>
+          <button id="atab-reg" type="button" class="tab-pill" onclick="switchAuthTab('register')">✨ Kayıt Ol</button>
+        </div>
+
+        <form id="login-form" onsubmit="handleLogin(event)">
+          <label>Kullanıcı Adı veya E-posta *</label>
+          <input id="login-ident" type="text" placeholder="Kullanıcı adınız veya e-postanız" autocomplete="username" required />
+          <label>Şifre *</label>
+          <input id="login-pass" type="password" placeholder="Şifreniz" autocomplete="current-password" required />
+          <div class="row-between mt6">
+            <label class="inline-chk"><input type="checkbox" onchange="document.getElementById('login-pass').type=this.checked?'text':'password'" /> Şifreyi göster</label>
+            <button type="button" class="link-btn" onclick="openForgotModal()">🔑 Şifremi Unuttum?</button>
+          </div>
+          <div id="login-err" class="err-msg"></div>
+          <button type="submit" class="btn btn-primary btn-full mt10">Giriş Yap →</button>
+          <div class="muted sm mt10">Güvenlik: Tuzlanmış PBKDF2-HMAC parola koruması ve 5 hatalı deneme kilidi aktiftir.</div>
+        </form>
+
+        <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
+          <div class="form-grid-2">
+            <div><label>Ad Soyad *</label><input id="reg-fname" type="text" placeholder="Ad Soyad" required /></div>
+            <div><label>Kullanıcı Adı *</label><input id="reg-uname" type="text" placeholder="ad.soyad" required /></div>
+            <div><label>E-posta *</label><input id="reg-email" type="email" placeholder="ad@firma.com" required /></div>
+            <div><label>Telefon *</label><input id="reg-phone" type="tel" placeholder="05XX XXX XX XX" required /></div>
+            <div><label>Şehir (81 İl) *</label><select id="reg-city"></select></div>
+            <div><label>Hesap Rolü *</label><select id="reg-role"><option value="Şube Personeli">Şube Personeli</option><option value="Kurye">Kurye</option></select></div>
+          </div>
+          <label>Şube / Birim</label>
+          <input id="reg-branch" type="text" placeholder="Örn. İstanbul Kadıköy Şubesi" />
+          <div class="form-grid-2">
+            <div><label>Güvenlik Sorusu *</label><select id="reg-sq"></select></div>
+            <div><label>Güvenlik Cevabı *</label><input id="reg-sa" type="text" placeholder="Şifre kurtarma cevabı" required /></div>
+            <div><label>Şifre (≥6 krk) *</label><input id="reg-pw1" type="password" minlength="6" placeholder="Şifre" required /></div>
+            <div><label>Şifre Tekrar *</label><input id="reg-pw2" type="password" minlength="6" placeholder="Şifre tekrar" required /></div>
+          </div>
+          <div id="reg-err" class="err-msg"></div>
+          <button type="submit" class="btn btn-success btn-full mt10">✨ Hesap Oluştur &amp; Giriş Yap</button>
+        </form>
+      </div>
+    </div>
+
+    <footer class="portal-foot">Karagöz Express Lojistik v5.0 • Geliştirici: <b>Yusuf Efe Karagöz</b> • Masaüstü + Web &amp; Mobil PWA</footer>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- YETKİLİ ANA KABUK (SIDEBAR + TOPBAR + MOBİL ALT MENÜ)                   -->
+  <!-- ====================================================================== -->
+  <div id="app-view" class="shell hidden">
+    <div id="drawer-backdrop" class="backdrop hidden" onclick="closeDrawer()"></div>
+    <aside id="sidebar" class="sidebar">
+      <div class="sb-brand">
+        <img src="/logo.png" alt="Karagöz Express" />
+        <div>
+          <div id="sb-firma" class="sb-title">KARAGÖZ EXPRESS</div>
+          <div id="sb-user" class="sb-sub">kullanıcı</div>
+          <span id="sb-role-badge" class="role-badge">Yönetici</span>
+        </div>
+      </div>
+      <nav id="sb-nav" class="sb-nav"></nav>
+      <div class="sb-foot">
+        <div id="sb-export-row" class="row gap mb6">
+          <button class="btn btn-teal btn-sm flex1" onclick="downloadFile('/api/export/excel')">📗 Excel</button>
+          <button class="btn btn-amber btn-sm flex1" onclick="downloadFile('/api/export/csv')">📄 CSV</button>
+        </div>
+        <button id="theme-toggle-btn" class="btn btn-ghost btn-full btn-sm" onclick="toggleTheme()">☀️ Açık Tema</button>
+        <button class="btn btn-danger btn-full btn-sm mt6" onclick="logout()">🚪 Güvenli Çıkış</button>
+        <div class="sb-dev">Geliştirici: <b>Yusuf Efe Karagöz</b></div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="row gap">
+          <button class="icon-btn mobile-only" onclick="openDrawer()" title="Menü">☰</button>
+          <div>
+            <strong id="page-title" class="page-ttl">Ana Panel</strong>
+            <div id="page-sub" class="page-sub desktop-only">81 İl Canlı Lojistik Operasyon Merkezi</div>
+          </div>
+        </div>
+        <div class="row gap">
+          <button class="btn btn-teal btn-sm" onclick="openDesiCalculator()">📐 Desi</button>
+          <button id="fs-btn" class="btn btn-ghost btn-sm desktop-only" onclick="toggleFullscreen()">⛶ Tam Ekran</button>
+          <button id="notif-btn" class="notif-btn" onclick="openNotifications()">🔔 <span id="notif-cnt">0</span></button>
+          <button class="icon-btn" onclick="reloadCurrentPage()" title="Yenile">↻</button>
+        </div>
+      </header>
+
+      <div id="demo-banner" class="demo-banner hidden">
+        <span>🎮 <b>Vitrin Demo Modu:</b> Şifresiz güvenli demo oturumundasınız. Bulut sunucusunda test verileri saat başı otomatik yenilenir.</span>
+        <button class="btn btn-sm btn-primary" onclick="logout()">🔐 Gerçek Hesaba Geç</button>
+      </div>
+
+      <main id="page-root" class="page-root"></main>
+    </div>
+
+    <nav class="bottom-nav mobile-only">
+      <button class="bnav-btn" data-page="dashboard" onclick="goPage('dashboard')"><span>📊</span>Panel</button>
+      <button class="bnav-btn" data-page="tracking" onclick="goPage('tracking')"><span>🧭</span>Takip</button>
+      <button class="bnav-btn" data-page="operations" onclick="goPage('operations')"><span>🚚</span>Liste</button>
+      <button class="bnav-btn" data-page="radar" onclick="goPage('radar')"><span>🛰️</span>Radar</button>
+      <button class="bnav-btn" onclick="openDrawer()"><span>☰</span>Tümü</button>
+    </nav>
+  </div>
+
+  <!-- GENEL MODAL -->
+  <div id="modal-wrap" class="modal hidden" onclick="if(event.target===this)closeModal()">
+    <div class="modal-card">
+      <div class="modal-hdr">
+        <h3 id="modal-title">Detay</h3>
+        <button class="btn btn-sm btn-danger" onclick="closeModal()">Kapat</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js?v=1"></script>
+</body>
+</html>
