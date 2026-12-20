@@ -27,7 +27,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -553,6 +553,10 @@ class VoyageStatusIn(BaseModel):
     note: str = ""
 
 
+class VoyageAddShipmentsIn(BaseModel):
+    kargo_ids: List[int]
+
+
 class CorporateCustomerIn(BaseModel):
     id: Optional[int] = None
     firma_adi: str
@@ -922,14 +926,58 @@ def api_desi_calculator(body: DesiCalcIn):
         tariffs=s.db.get_settings(), discount_pct=body.discount_pct,
     )
     hours = estimate_delivery_hours(body.origin, body.dest, is_express=body.express)
+    dep_iso = dt_to_iso(datetime.now() + timedelta(hours=2))
+    eta_iso = estimate_eta_iso(dep_iso, body.origin, body.dest, is_express=body.express)
+    stops = build_route_stops(body.origin, "Merkez", body.dest, "Merkez", dep_iso, eta_iso)
     return {
         "desi": desi,
         "estimated_hours": hours,
         "origin_plate": get_city_plate(body.origin),
         "dest_plate": get_city_plate(body.dest),
+        "dep_tr": format_dt_tr(dep_iso),
+        "eta_tr": format_dt_tr(eta_iso),
+        "stops_preview": [st["sube_adi"] for st in stops],
         **fee,
         "toplam_tr": format_tl(fee["toplam"]),
     }
+
+
+@app.get("/api/shipments/next-tracking")
+def api_next_tracking(actor: Dict[str, Any] = Depends(require_staff_or_admin)):
+    return {"takip_no": get_svc().db.generate_tracking_no()}
+
+
+@app.get("/api/shipments/excel-template")
+def api_excel_template(actor: Dict[str, Any] = Depends(require_staff_or_admin)):
+    from reports import generate_bulk_import_template
+    return _temp_file_response(
+        ".xlsx",
+        "Karagoz_Express_Toplu_Kargo_Sablonu.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        lambda p: generate_bulk_import_template(p),
+    )
+
+
+@app.post("/api/shipments/import-excel")
+async def api_import_excel(file: UploadFile = File(...), actor: Dict[str, Any] = Depends(require_staff_or_admin)):
+    from reports import import_shipments_from_excel
+    s = get_svc()
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Boş dosya yüklendi.")
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
+        tf.write(raw)
+        tmp_p = tf.name
+    try:
+        ok_cnt, created, errs = import_shipments_from_excel(s.db, actor, tmp_p)
+        return {"ok": True, "imported": ok_cnt, "created": created, "errors": errs}
+    except Exception as exc:
+        _handle_err(exc)
+    finally:
+        try:
+            os.remove(tmp_p)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------------
@@ -1301,6 +1349,33 @@ def api_delete_voyage(sefer_id: int, actor: Dict[str, Any] = Depends(require_adm
         _handle_err(exc)
 
 
+@app.get("/api/voyages/{sefer_id}/shipments")
+def api_voyage_shipments(sefer_id: int, actor: Dict[str, Any] = Depends(require_staff_or_admin)):
+    s = get_svc()
+    rows = s.ent.get_voyage_shipments(sefer_id)
+    return {"items": [_enrich_shipment(r) for r in rows]}
+
+
+@app.post("/api/voyages/{sefer_id}/shipments")
+def api_voyage_add_shipments(sefer_id: int, body: VoyageAddShipmentsIn, actor: Dict[str, Any] = Depends(require_staff_or_admin)):
+    s = get_svc()
+    try:
+        added = s.ent.add_shipments_to_voyage(actor, sefer_id, body.kargo_ids)
+        return {"ok": True, "added": added}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/voyages/{sefer_id}/shipments/{kargo_id}")
+def api_voyage_remove_shipment(sefer_id: int, kargo_id: int, actor: Dict[str, Any] = Depends(require_staff_or_admin)):
+    s = get_svc()
+    try:
+        s.ent.remove_shipment_from_voyage(actor, sefer_id, kargo_id)
+        return {"ok": True}
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @app.get("/api/corporate")
 def api_list_corporate(actor: Dict[str, Any] = Depends(require_staff_or_admin)):
     s = get_svc()
@@ -1452,23 +1527,173 @@ def api_period_report(
 ):
     from analytics import compute_period_report
     s = get_svc()
+    cfg = s.db.get_settings()
     end_d = end_date or datetime.now().strftime("%Y-%m-%d")
-    start_d = start_date or (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+    start_d = start_date or (datetime.now() - timedelta(days=60)).strftime("%Y-%m-%d")
     rep = compute_period_report(s.db, start_d, end_d, region_filter=region, payment_filter=payment)
+    rep["kdv_orani"] = float(cfg.get("kdv_orani", DEFAULT_SETTINGS["kdv_orani"]))
     rep["shipments"] = [
-        {k: x.get(k) for k in ("takip_no", "durum", "gonderici_il", "alici_il", "ucret", "odeme_turu", "olusturma_zamani")}
-        for x in rep.get("shipments", [])[:100]
+        {
+            "id": x.get("id"),
+            "takip_no": x.get("takip_no"),
+            "durum": x.get("durum"),
+            "gonderici_il": x.get("gonderici_il"),
+            "alici_il": x.get("alici_il"),
+            "varis_bolge": get_city_region(x.get("alici_il", "")),
+            "ucret": float(x.get("ucret") or 0.0),
+            "ucret_tr": format_tl(float(x.get("ucret") or 0.0)),
+            "odeme_turu": x.get("odeme_turu"),
+            "olusturma_zamani": x.get("olusturma_zamani"),
+            "olusturma_tr": format_dt_tr(x.get("olusturma_zamani")),
+            "is_delayed": is_shipment_delayed(x) or x.get("durum") == "Teslim Edilemedi",
+        }
+        for x in rep.get("shipments", [])[:250]
     ]
     return rep
+
+
+@app.get("/api/reports/period.pdf")
+def api_period_report_pdf(
+    start_date: str = "",
+    end_date: str = "",
+    region: str = "Tüm Bölgeler",
+    payment: str = "Tümü",
+    actor: Dict[str, Any] = Depends(require_staff_or_admin),
+):
+    from analytics import compute_period_report
+    from reportlab.lib import colors as rl_colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.pdfgen import canvas as pdf_canvas
+    import reports as rep_mod
+
+    s = get_svc()
+    end_d = end_date or datetime.now().strftime("%Y-%m-%d")
+    start_d = start_date or (datetime.now() - timedelta(days=60)).strftime("%Y-%m-%d")
+    r = compute_period_report(s.db, start_d, end_d, region_filter=region, payment_filter=payment)
+    cfg = s.db.get_settings()
+
+    def _build(path: str) -> None:
+        rep_mod._ensure_pdf_fonts()
+        w, h = A4
+        m = 14 * mm
+        c = pdf_canvas.Canvas(path, pagesize=A4)
+        c.setFillColor(rl_colors.HexColor("#141210"))
+        c.rect(0, h - 28 * mm, w, 28 * mm, fill=1, stroke=0)
+        c.setFillColor(rl_colors.HexColor("#EA580C"))
+        c.rect(0, h - 29.2 * mm, w, 1.2 * mm, fill=1, stroke=0)
+        c.setFillColor(rl_colors.white)
+        c.setFont(rep_mod.PDF_BOLD, 15)
+        c.drawString(m, h - 13 * mm, f"{cfg.get('firma_adi', DEFAULT_SETTINGS['firma_adi'])} — DÖNEMSEL RAPOR")
+        c.setFont(rep_mod.PDF_REG, 9)
+        c.drawString(m, h - 21 * mm, f"Dönem: {start_d} / {end_d}  •  Bölge: {region}  •  Ödeme: {payment}")
+        y = h - 40 * mm
+        c.setFillColor(rl_colors.HexColor("#1C1917"))
+        c.setFont(rep_mod.PDF_BOLD, 10)
+        for line in [
+            f"Toplam Gönderi: {r['toplam_gonderi']} ({r['teslim_edilen']} teslim)  |  SLA: %{r['sla_yuzde']:.1f}  |  Gecikmiş: {r['gecikmis_sayisi']}",
+            f"Brüt Ciro: {format_tl(r['brut_ciro'])}  |  Matrah: {format_tl(r['matrah_toplam'])}  |  KDV: {format_tl(r['kdv_toplam'])}",
+            f"Maliyet: {format_tl(r['maliyet_toplam'])}  |  Tahmini Net Kâr: {format_tl(r['net_kar'])} (Marj %{r['kar_marji']:.1f})",
+        ]:
+            c.drawString(m, y, line)
+            y -= 6.5 * mm
+        y -= 4 * mm
+        c.setFont(rep_mod.PDF_BOLD, 10.5)
+        c.setFillColor(rl_colors.HexColor("#EA580C"))
+        c.drawString(m, y, "7 Coğrafi Bölge Bazlı Özet")
+        y -= 6 * mm
+        c.setFont(rep_mod.PDF_REG, 9)
+        c.setFillColor(rl_colors.HexColor("#1C1917"))
+        for rb in r["regions"]:
+            c.drawString(m, y, f"{rb['bolge']:22s}  •  {rb['adet']:3d} kargo  •  Brüt: {format_tl(rb['ciro'])}  •  Net Kâr: {format_tl(rb['net_kar'])}")
+            y -= 5.5 * mm
+        y -= 5 * mm
+        c.setFont(rep_mod.PDF_BOLD, 10.5)
+        c.setFillColor(rl_colors.HexColor("#0D9488"))
+        c.drawString(m, y, f"Gönderi Listesi (İlk {min(25, len(r['shipments']))} Kayıt)")
+        y -= 6 * mm
+        c.setFont(rep_mod.PDF_REG, 8.2)
+        c.setFillColor(rl_colors.HexColor("#1C1917"))
+        for sh in r["shipments"][:25]:
+            if y < 18 * mm:
+                break
+            c.drawString(m, y, f"{sh['takip_no']} | {format_dt_tr(sh.get('olusturma_zamani'))} | {sh['gonderici_il']} -> {sh['alici_il']} | {sh['durum']} | {format_tl(float(sh['ucret']))}")
+            y -= 5 * mm
+        c.showPage()
+        c.save()
+
+    return _temp_file_response(".pdf", f"Donemsel_Rapor_{start_d}_{end_d}.pdf", "application/pdf", _build)
+
+
+@app.get("/api/reports/period.xlsx")
+def api_period_report_excel(
+    start_date: str = "",
+    end_date: str = "",
+    region: str = "Tüm Bölgeler",
+    payment: str = "Tümü",
+    actor: Dict[str, Any] = Depends(require_staff_or_admin),
+):
+    from analytics import compute_period_report
+    import openpyxl
+
+    s = get_svc()
+    end_d = end_date or datetime.now().strftime("%Y-%m-%d")
+    start_d = start_date or (datetime.now() - timedelta(days=60)).strftime("%Y-%m-%d")
+    r = compute_period_report(s.db, start_d, end_d, region_filter=region, payment_filter=payment)
+
+    def _build(path: str) -> None:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Bölgesel Özet"
+        ws.append(["Bölge", "Gönderi Adedi", "Brüt Ciro (TL)", "Tahmini Net Kâr (TL)"])
+        for rb in r["regions"]:
+            ws.append([rb["bolge"], rb["adet"], round(rb["ciro"], 2), round(rb["net_kar"], 2)])
+        ws2 = wb.create_sheet("Dönem Kargoları")
+        ws2.append(["Takip No", "Tarih", "Çıkış", "Varış", "Varış Bölgesi", "Durum", "Ödeme", "Ücret (TL)"])
+        for sh in r["shipments"]:
+            ws2.append([
+                sh["takip_no"], format_dt_tr(sh.get("olusturma_zamani")), sh["gonderici_il"], sh["alici_il"],
+                get_city_region(sh["alici_il"]), sh["durum"], sh["odeme_turu"], float(sh["ucret"]),
+            ])
+        wb.save(path)
+
+    return _temp_file_response(
+        ".xlsx",
+        f"Donemsel_Rapor_{start_d}_{end_d}.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        _build,
+    )
 
 
 @app.get("/api/calendar")
 def api_calendar(actor: Dict[str, Any] = Depends(require_staff_or_admin)):
     s = get_svc()
-    active = [_enrich_shipment(x) for x in s.db.get_all_shipments() if x["durum"] != "Teslim Edildi"]
-    reminders = s.db.get_upcoming_vehicle_reminders(within_days=60)
+    all_sh = s.db.get_all_shipments()
+    active = [_enrich_shipment(x) for x in all_sh if x["durum"] != "Teslim Edildi"]
+    eta_events = []
+    for x in all_sh:
+        d_iso = (x.get("tahmini_teslimat") or "")[:10]
+        if len(d_iso) == 10:
+            eta_events.append({
+                "date": d_iso,
+                "takip_no": x["takip_no"],
+                "gonderici_il": x["gonderici_il"],
+                "alici_il": x["alici_il"],
+                "alici_ad": x["alici_ad"],
+                "durum": x["durum"],
+            })
+    reminders = s.db.get_upcoming_vehicle_reminders(within_days=30)
+    crit_count = sum(1 for r in reminders if r.get("seviye") == "Kritik")
     voyages = s.ent.get_all_voyages()
-    return {"upcoming_etas": active[:40], "vehicle_reminders": reminders, "voyages": voyages[:20]}
+    vehicles = s.db.get_all_vehicles()
+    return {
+        "upcoming_etas": active[:40],
+        "eta_events": eta_events,
+        "vehicle_reminders": reminders,
+        "crit_count": crit_count,
+        "voyages": voyages,
+        "vehicles": vehicles,
+    }
 
 
 # ------------------------------------------------------------------
@@ -1503,7 +1728,28 @@ def api_delete_branch(branch_id: int, actor: Dict[str, Any] = Depends(require_ad
 @app.get("/api/fleet")
 def api_list_fleet(actor: Dict[str, Any] = Depends(current_actor)):
     s = get_svc()
-    return {"vehicles": s.db.get_all_vehicles(), "couriers": s.db.get_active_couriers()}
+    vehicles = s.db.get_all_vehicles()
+    couriers = s.db.get_active_couriers()
+    all_sh = s.db.get_all_shipments()
+    c_stats = []
+    for c in couriers:
+        nm = c["ad_soyad"]
+        mine = [x for x in all_sh if tr_lower(x.get("kurye_adi")) == tr_lower(nm)]
+        act = [x for x in mine if x["durum"] != "Teslim Edildi"]
+        deliv = [x for x in mine if x["durum"] == "Teslim Edildi"]
+        delayed = [x for x in act if is_shipment_delayed(x)]
+        plates = sorted({v["plaka"] for v in vehicles if tr_lower(v.get("varsayilan_kurye")) == tr_lower(nm)})
+        c_stats.append({
+            "ad_soyad": nm,
+            "kullanici_adi": c.get("kullanici_adi", ""),
+            "bagli_sube": c.get("bagli_sube", ""),
+            "araclar": ", ".join(plates) if plates else "-",
+            "aktif_kargo": len(act),
+            "teslim_edilen": len(deliv),
+            "gecikmis": len(delayed),
+            "aktif_kg": round(sum(float(x.get("agirlik") or 0) for x in act), 1),
+        })
+    return {"vehicles": vehicles, "couriers": couriers, "courier_summary": c_stats}
 
 
 @app.post("/api/fleet")
@@ -1701,6 +1947,55 @@ def api_pdf_invoice(kargo_id: int, actor: Dict[str, Any] = Depends(require_staff
     cfg = s.db.get_settings()
     return _temp_file_response(".pdf", f"Fatura_{sh['takip_no']}.pdf", "application/pdf",
                                lambda p: generate_vat_invoice_pdf(sh, p, cfg))
+
+
+@app.get("/api/shipments/{kargo_id}/tracking-card.html")
+def api_customer_tracking_card(kargo_id: int, actor: Dict[str, Any] = Depends(current_actor)):
+    import html as html_mod
+    import qrcode
+    s = get_svc()
+    sh = s.db.get_shipment_by_id(kargo_id)
+    if not sh:
+        raise HTTPException(status_code=404, detail="Kargo bulunamadı.")
+    stops = s.db.get_shipment_stops(kargo_id)
+    hist = s.db.get_shipment_history(kargo_id)
+    cfg = s.db.get_settings()
+    firma = cfg.get("firma_adi", DEFAULT_SETTINGS["firma_adi"])
+    pct = int(round(compute_progress(sh, stops) * 100))
+    rt, _ = get_delay_or_remaining_text(sh)
+    qr = qrcode.QRCode(box_size=4, border=2)
+    qr.add_data(f"{firma} | {sh['takip_no']} | {sh['gonderici_il']}->{sh['alici_il']} | {sh['durum']}")
+    qr.make(fit=True)
+    buf = io.BytesIO()
+    qr.make_image(fill_color="#141210", back_color="#FFFFFF").save(buf, format="PNG")
+    qr_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    stop_html = "".join(
+        f"<div style='padding:8px 10px;border:1px solid #443C36;border-radius:8px;background:{'#EA580C' if st['durak_durumu']=='Mevcut Konum' else '#231F1C'}'>"
+        f"<b>{st['sira_no']}. {html_mod.escape(st['il'])}</b><br><small>{html_mod.escape(st['sube_adi'])}</small></div>"
+        for st in stops
+    )
+    hist_html = "".join(
+        f"<div style='padding:8px 0;border-bottom:1px dashed #443C36'><b>{html_mod.escape(h['durum'])}</b> — {html_mod.escape(h['il'])} / {html_mod.escape(h['sube'])}"
+        f" <small style='color:#A89F96'>({format_dt_tr(h['zaman'])})</small><br><small>{html_mod.escape(h.get('aciklama',''))}</small></div>"
+        for h in reversed(hist)
+    )
+    doc = (
+        f"<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>{html_mod.escape(sh['takip_no'])} — {html_mod.escape(firma)}</title>"
+        f"<style>body{{margin:0;padding:24px;background:#141210;color:#FAF7F2;font-family:Segoe UI,sans-serif}}.card{{max-width:780px;margin:0 auto;background:#231F1C;border:1px solid #443C36;border-radius:14px;padding:20px}}</style></head>"
+        f"<body><div class='card'><div style='display:flex;justify-content:space-between;align-items:center;gap:14px'>"
+        f"<div><div style='color:#EA580C;font-weight:800'>{html_mod.escape(firma)}</div><h1 style='margin:4px 0'>{html_mod.escape(sh['takip_no'])}</h1>"
+        f"<div>{html_mod.escape(sh['gonderici_il'])} → {html_mod.escape(sh['alici_il'])} • <b>{html_mod.escape(sh['durum'])}</b> ({html_mod.escape(rt)})</div>"
+        f"<div style='color:#A89F96;margin-top:4px'>Mevcut Konum: {html_mod.escape(sh['mevcut_il'])} — {html_mod.escape(sh['mevcut_sube'])}</div></div>"
+        f"<img src='data:image/png;base64,{qr_b64}' width='104' height='104' style='border-radius:8px;background:#fff;padding:4px'/></div>"
+        f"<div style='margin:14px 0;height:10px;background:#141210;border-radius:99px;overflow:hidden'><div style='height:100%;width:{pct}%;background:#EA580C'></div></div>"
+        f"<div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:14px'>{stop_html}</div>"
+        f"<h3>Hareket Geçmişi</h3>{hist_html}</div></body></html>"
+    )
+    return Response(
+        content=doc.encode("utf-8"),
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="Takip_Karti_{sh["takip_no"]}.html"'},
+    )
 
 
 @app.get("/api/shipments/batch-labels.pdf")
