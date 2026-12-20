@@ -2081,3 +2081,273 @@ async function flSaveInline() {
     $("vf-err").textContent = "⚠ " + e.message;
   }
 }
+
+// ============================================================================
+// 11. YÖNETİCİ (ADMİN) KONTROL PANELİ — YALNIZCA LOCALDE AÇIK (Screenshot 15)
+// ============================================================================
+PAGES.admin = async (root) => {
+  $("page-title").textContent = "Yönetici (Admin) Kontrol Paneli";
+  $("page-sub").textContent = "Kullanıcı/rol yönetimi, denetim kayıtları, ayarlar/tarifeler, yedekleme ve çöp kutusu";
+  const d = await api("/api/admin/overview");
+  if (!root.isConnected) return;
+  S.adm = d;
+  S.admTab = S.admTab || "users";
+  S.admSelUid = null;
+
+  const tabs = [
+    ["users", "👥 Kullanıcı & Rol Yönetimi"],
+    ["audit", "📋 Denetim Kayıtları"],
+    ["notifs", "📩 Müşteri Bildirimleri"],
+    ["settings", "⚙️ Genel Ayarlar & Tarifeler"],
+    ["db", "💾 Veritabanı & Demo"],
+    ["trash", "🗑️ Çöp Kutusu (Geri Al)"],
+  ];
+  root.innerHTML = `
+    <div class="dk-subtabs-wrap">
+      <div class="dk-subtabs">
+        ${tabs.map(([k, l]) => `<button class="dk-subtab${k === S.admTab ? " active" : ""}" onclick="admTabNew(this,'${k}')">${l}</button>`).join("")}
+      </div>
+    </div>
+    <div id="adm-body"></div>`;
+  admRender(S.admTab);
+};
+
+function admTabNew(btn, k) {
+  btn.parentElement.querySelectorAll(".dk-subtab").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  S.admTab = k;
+  admRender(k);
+}
+
+window.admRender = async function (k) {
+  const d = S.adm;
+  const b = $("adm-body");
+  if (!d || !b) return;
+
+  if (k === "users") {
+    const branches = d.branches || ["Genel Merkez"];
+    b.innerHTML = `
+      <div class="dk-tbl-wrap mb12" style="max-height:330px">
+        <table class="dk-tbl">
+          <thead>
+            <tr><th>ID</th><th>Kullanıcı Adı</th><th>Ad Soyad</th><th>E-posta</th><th>Şehir</th><th>Rol</th><th>Bağlı Şube</th><th>Durum</th><th>Kayıt Tarihi</th></tr>
+          </thead>
+          <tbody id="adm-u-tbody">
+            ${(d.users || [])
+              .map((u) => {
+                const cls = !u.aktif ? "dk-row-delayed" : u.rol === "Yönetici" ? "dk-row-olive" : "";
+                return `<tr data-uid="${u.id}" class="${cls}" onclick="admSelectUser(${u.id})">
+                  <td>${u.id}</td>
+                  <td><b>${esc(u.kullanici_adi)}</b></td>
+                  <td>${esc(u.ad_soyad)}</td>
+                  <td>${esc(u.eposta || "-")}</td>
+                  <td>${esc(u.sehir || "İstanbul")}</td>
+                  <td>${esc(u.rol)}</td>
+                  <td>${esc(u.bagli_sube || "Genel Merkez")}</td>
+                  <td>${u.aktif ? "Aktif" : "Pasif"}</td>
+                  <td>${esc(u.kayit_tr || u.olusturma_zamani || "-")}</td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="dk-card" style="margin-bottom:0">
+        <div class="row-between mb6">
+          <b id="adm-u-hdr" style="color:var(--accent);font-size:13.5px">Yeni Kullanıcı Ekle veya Seçili Kullanıcıyı Düzenle</b>
+          <div class="row gap">
+            <button class="btn btn-sm btn-ghost" onclick="admResetUserForm()">＋ Yeni Kullanıcı Modu</button>
+            <button class="btn btn-sm btn-danger" onclick="admDeleteSelectedUser()">🗑️ Kullanıcıyı Sil</button>
+          </div>
+        </div>
+        <input id="au-id" type="hidden" value=""/>
+        <div class="form-grid-4">
+          <div><label>Kullanıcı Adı *</label><input id="au-u" placeholder="örn. personel2"/></div>
+          <div><label>Ad Soyad *</label><input id="au-n" placeholder="Ad Soyad"/></div>
+          <div><label>Rol *</label>${dkSel("au-r", opts(S.meta.roles, "Şube Personeli"))}</div>
+          <div><label>Bağlı Şube</label>${dkSel("au-sb", opts(branches, "Genel Merkez"))}</div>
+        </div>
+        <div class="adm-user-row2 mt6">
+          <div>
+            <label>Şifre (Güncellemede boş bırakılırsa değişmez)</label>
+            <input id="au-p" type="password" placeholder="En az 4 karakter (hashlib PBKDF2-SHA256 ile saklanır)"/>
+          </div>
+          <label class="inline-chk dk-chk-orange" style="align-self:end;padding-bottom:8px">
+            <input id="au-ak" type="checkbox" checked/> <b>Hesap Aktif (Giriş Yapabilir)</b>
+          </label>
+          <div style="align-self:end">
+            <button class="btn btn-success btn-full" onclick="admSaveUserInline()">💾 Kaydet / Güncelle</button>
+          </div>
+        </div>
+        <div id="au-err" class="err-msg"></div>
+      </div>`;
+  } else if (k === "audit") {
+    b.innerHTML = `
+      <div class="dk-filter-bar">
+        <input id="au-fu" style="width:170px" placeholder="Kullanıcı adı..."/>
+        <input id="au-ft" style="width:170px" placeholder="Takip numarası..."/>
+        <div style="width:220px">${dkSel("au-fa", `<option value="">Tüm İşlemler</option>${opts(S.meta.audit_action_types)}`)}</div>
+        <button class="btn btn-sm btn-primary" onclick="admLoadAudit()">🔍 Filtrele</button>
+        <button class="btn btn-sm btn-ghost" onclick="$('au-fu').value='';$('au-ft').value='';$('au-fa').value='';admLoadAudit()">Sıfırla</button>
+        <span id="au-cnt" class="sm muted" style="margin-left:auto;font-weight:700"></span>
+      </div>
+      <div id="au-out"></div>`;
+    admLoadAudit();
+  } else if (k === "notifs") {
+    b.innerHTML = `
+      <div class="dk-filter-bar">
+        <input id="anf-q" style="width:230px" placeholder="Takip no veya alıcı ara..." onkeydown="if(event.key==='Enter')admLoadNotifs()"/>
+        <div style="width:140px">${dkSel("anf-c", `<option value="Tümü">Tümü</option><option value="SMS">SMS</option><option value="E-posta">E-posta</option>`, 'onchange="admLoadNotifs()"')}</div>
+        <button class="btn btn-sm btn-primary" onclick="admLoadNotifs()">🔍 Filtrele</button>
+        <span id="anf-cnt" class="sm muted" style="margin-left:auto;font-weight:700"></span>
+      </div>
+      <div id="anf-out"></div>`;
+    admLoadNotifs();
+  } else if (k === "settings") {
+    const st = d.settings || {};
+    const keys = [
+      ["firma_adi", "Firma Adı (PDF & Etiket)"], ["firma_alt_baslik", "Firma Alt Başlığı"], ["kdv_orani", "KDV Oranı (%)"],
+      ["baz_ucret", "Baz Ücret (₺)"], ["kg_desi_birim_ucret", "Kg/Desi Birim Ücreti (₺)"], ["km_birim_ucret", "Km Birim Ücreti (₺)"],
+      ["kirilabilir_ucret", "Kırılabilir Ek Ücret (₺)"], ["soguk_zincir_ucret", "Soğuk Zincir Ek Ücret (₺)"], ["ekspres_ucret", "Ekspres Ek Ücret (₺)"],
+      ["hassas_ucret", "Hassas / Sıvı Ek Ücret (₺)"], ["kapida_odeme_ucret", "Kapıda Ödeme Hizmet Bedeli (₺)"],
+      ["km_yakit_maliyet", "Km Yakıt/Hat Maliyeti (₺)"], ["kurye_teslim_maliyet", "Kurye Teslimat Maliyeti (₺)"],
+    ];
+    b.innerHTML = `
+      <div class="dk-card">
+        <b style="color:var(--accent);font-size:13.5px">⚙️ Genel Firma Bilgileri, Tarife ve Maliyet Parametreleri</b>
+        <div class="form-grid-3 mt6">${keys.map(([k2, l]) => `<div><label>${l}</label><input class="set-in" data-k="${k2}" value="${esc(st[k2] || "")}"/></div>`).join("")}</div>
+        <div id="set-err" class="err-msg"></div>
+        <button class="btn btn-success mt10" onclick="saveSettings()">💾 Ayarları &amp; Tarifeleri Kaydet</button>
+      </div>
+      <div class="dk-card" style="margin-bottom:0">
+        <b style="color:var(--teal);font-size:13.5px">🎯 Aylık Şube &amp; Kurye KPI Hedefleri</b>
+        <div class="form-grid-4 mt6">
+          <div><label>Hedef Tipi</label>${dkSel("kp-t", `<option>Şube</option><option>Kurye</option>`)}</div>
+          <div><label>Şube / Kurye Adı</label><input id="kp-a" placeholder="Örn. Ankara Çankaya Şubesi"/></div>
+          <div><label>SLA Hedef (%)</label><input id="kp-s" type="number" value="92"/></div>
+          <div><label>Aylık Ciro Hedef (₺)</label><div class="row gap"><input id="kp-c" type="number" value="25000" style="flex:1"/><button class="btn btn-sm btn-success" onclick="saveKpi()">＋ Ekle</button></div></div>
+        </div>
+        <div id="kp-err" class="err-msg"></div>
+        <div class="dk-tbl-wrap mt6" style="max-height:210px">
+          <table class="dk-tbl">
+            <thead><tr><th>Tip</th><th>Hedef Adı</th><th>SLA Hedef %</th><th>Aylık Ciro Hedef</th><th>Hareketsiz Eşik</th><th>İşlem</th></tr></thead>
+            <tbody>
+              ${(d.kpi_targets || []).map((t) => `<tr><td>${esc(t.hedef_tipi)}</td><td><b>${esc(t.hedef_adi)}</b></td><td>%${fmtNum(t.sla_hedef_yuzde)}</td><td>${fmtTL(t.aylik_ciro_hedef)}</td><td>${esc(t.hareketsiz_esik_saat)} saat</td><td><button class="btn btn-sm btn-danger" onclick="delKpi(${t.id})">🗑️</button></td></tr>`).join("") || '<tr><td colspan="6" class="muted" style="text-align:center;padding:16px">KPI hedefi tanımlı değil.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  } else if (k === "db") {
+    const s = d.db_summary || { counts: {}, size_kb: 0 };
+    const cs = d.cache_stats || { size: 0, hits: 0, ttl_s: 60 };
+    b.innerHTML = `
+      <div class="dk-kpi-grid dk-kpi-6">
+        ${dkKpi("Kargolar", s.counts.kargolar ?? 0, "Kayıtlı gönderi", "#EA580C")}
+        ${dkKpi("Şubeler", s.counts.subeler ?? 0, "81 il şube/aktarma", "#0D9488")}
+        ${dkKpi("Araçlar", s.counts.araclar ?? 0, "Kayıtlı filo", "#F59E0B")}
+        ${dkKpi("Kullanıcılar", s.counts.kullanicilar ?? 0, "Sistem hesapları", "#16A34A")}
+        ${dkKpi("SQLite Boyutu", `${fmtNum(s.size_kb)} KB`, "WAL + UNIQUE INDEX", "#8B5CF6")}
+        ${dkKpi("RAM Önbellek", `${cs.size} kayıt`, `${cs.hits} isabet • ${cs.ttl_s}s TTL`, "#0EA5E9")}
+      </div>
+      <div class="dk-card" style="margin-bottom:0">
+        <b style="color:var(--accent);font-size:14px">💾 Veritabanı Yedekleme, Zengin Demo Verisi ve Sıfırlama</b>
+        <p class="muted sm mt6 mb12">Yerel SQLite veritabanının tam yedeğini alabilir, sunum için 81 ilden gerçekçi 60 günlük demo verisi yükleyebilir veya veritabanını temizleyebilirsiniz.</p>
+        <div class="row gap wrap">
+          <button class="btn btn-teal" onclick="admDemo('load')">📦 Zengin Demo Verisi Yükle (81 İl)</button>
+          <button class="btn btn-amber" onclick="downloadFile('/api/admin/backup.db')">💾 SQLite Yedeği İndir (.db)</button>
+          <button class="btn btn-success" onclick="downloadFile('/api/export/excel')">📗 Excel Yedek (.xlsx)</button>
+          <button class="btn btn-danger" onclick="admDemo('reset')">⚠️ Veritabanını Sıfırla</button>
+        </div>
+      </div>`;
+  } else if (k === "trash") {
+    b.innerHTML = `
+      <div class="dk-tbl-wrap" style="max-height:430px">
+        <table class="dk-tbl">
+          <thead><tr><th>Tür</th><th>Kayıt Başlığı</th><th>Silen Kullanıcı</th><th>Silme Zamanı</th><th>İşlemler</th></tr></thead>
+          <tbody>
+            ${(d.trash || []).map((t) => `<tr><td><b>${esc(t.kayit_turu)}</b></td><td>${esc(t.kayit_baslik)}</td><td>${esc(t.silen_kullanici)}</td><td>${esc(t.silme_zamani)}</td>
+              <td><div class="row gap"><button class="btn btn-sm btn-success" onclick="trashAct(${t.id},'restore')">↩️ Geri Al</button><button class="btn btn-sm btn-danger" onclick="trashAct(${t.id},'purge')">✖ Kalıcı Sil</button></div></td></tr>`).join("") || '<tr><td colspan="5" class="muted" style="text-align:center;padding:28px">Çöp kutusu boş.</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+  }
+};
+
+function admSelectUser(uid) {
+  const u = (S.adm && S.adm.users ? S.adm.users : []).find((x) => x.id === uid);
+  if (!u) return;
+  S.admSelUid = uid;
+  document.querySelectorAll("#adm-u-tbody tr").forEach((tr) => tr.classList.toggle("dk-row-sel", Number(tr.dataset.uid) === uid));
+  $("adm-u-hdr").textContent = `Seçili Kullanıcıyı Düzenle: ${u.kullanici_adi} (${u.ad_soyad})`;
+  $("au-id").value = u.id;
+  $("au-u").value = u.kullanici_adi;
+  $("au-u").disabled = true;
+  $("au-n").value = u.ad_soyad || "";
+  $("au-r").value = u.rol || "Şube Personeli";
+  if (![...$("au-sb").options].some((o) => o.value === u.bagli_sube)) {
+    $("au-sb").insertAdjacentHTML("afterbegin", `<option value="${esc(u.bagli_sube || "Genel Merkez")}">${esc(u.bagli_sube || "Genel Merkez")}</option>`);
+  }
+  $("au-sb").value = u.bagli_sube || "Genel Merkez";
+  $("au-p").value = "";
+  $("au-ak").checked = !!u.aktif;
+  $("au-err").textContent = "";
+}
+function admResetUserForm() {
+  S.admSelUid = null;
+  document.querySelectorAll("#adm-u-tbody tr").forEach((tr) => tr.classList.remove("dk-row-sel"));
+  $("adm-u-hdr").textContent = "Yeni Kullanıcı Ekle veya Seçili Kullanıcıyı Düzenle";
+  $("au-id").value = "";
+  $("au-u").value = "";
+  $("au-u").disabled = false;
+  $("au-n").value = "";
+  $("au-r").value = "Şube Personeli";
+  $("au-sb").value = "Genel Merkez";
+  $("au-p").value = "";
+  $("au-ak").checked = true;
+  $("au-err").textContent = "";
+}
+async function admSaveUserInline() {
+  $("au-err").textContent = "";
+  const id = $("au-id").value ? +$("au-id").value : null;
+  try {
+    if (id) {
+      await api(`/api/admin/users/${id}`, {
+        method: "PUT",
+        body: { ad_soyad: $("au-n").value, rol: $("au-r").value, bagli_sube: $("au-sb").value, aktif: $("au-ak").checked ? 1 : 0, yeni_sifre: $("au-p").value },
+      });
+      toast("✔ Kullanıcı güncellendi.");
+    } else {
+      await api("/api/admin/users", {
+        method: "POST",
+        body: { kullanici_adi: $("au-u").value, sifre: $("au-p").value, ad_soyad: $("au-n").value, rol: $("au-r").value, bagli_sube: $("au-sb").value },
+      });
+      toast("✔ Yeni kullanıcı oluşturuldu.");
+    }
+    goPage("admin");
+  } catch (e) {
+    $("au-err").textContent = "⚠ " + e.message;
+  }
+}
+async function admDeleteSelectedUser() {
+  if (!S.admSelUid) return toast("⚠ Silmek için tablodan bir kullanıcı seçiniz.");
+  await delUser(S.admSelUid);
+}
+async function admLoadAudit() {
+  const p = new URLSearchParams({ user_filter: $("au-fu").value, tracking_query: $("au-ft").value, action_filter: $("au-fa").value });
+  const r = await api(`/api/admin/audit?${p}`);
+  if ($("au-cnt")) $("au-cnt").textContent = `Kayıt: ${(r.items || []).length}`;
+  $("au-out").innerHTML = `<div class="dk-tbl-wrap" style="max-height:410px"><table class="dk-tbl">
+    <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>Rol</th><th>İşlem Türü</th><th>Takip No</th><th>Detay</th></tr></thead>
+    <tbody>${(r.items || []).map((a) => `<tr><td>${esc(a.zaman_tr)}</td><td><b>${esc(a.kullanici_adi)}</b></td><td>${esc(a.kullanici_rol)}</td><td>${esc(a.islem_turu)}</td><td>${esc(a.takip_no || "-")}</td><td style="white-space:normal">${esc(a.detay)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Denetim kaydı bulunamadı.</td></tr>'}</tbody>
+  </table></div>`;
+}
+async function admLoadNotifs() {
+  const p = new URLSearchParams({ q: $("anf-q").value, channel: $("anf-c").value });
+  const r = await api(`/api/admin/notifications?${p}`);
+  if ($("anf-cnt")) $("anf-cnt").textContent = `Kayıt: ${(r.items || []).length}`;
+  $("anf-out").innerHTML = `<div class="dk-tbl-wrap" style="max-height:410px"><table class="dk-tbl">
+    <thead><tr><th>Zaman</th><th>Kanal</th><th>Takip No</th><th>Alıcı &amp; İletişim</th><th>Konu</th><th>Mesaj Taslağı</th></tr></thead>
+    <tbody>${(r.items || []).map((n) => `<tr><td>${esc(n.zaman_tr)}</td><td><span class="badge" style="background:${n.kanal === "SMS" ? "var(--teal)" : "var(--amber)"}">${esc(n.kanal)}</span></td><td><b>${esc(n.takip_no)}</b></td><td>${esc(n.alici_ad)} (${esc(n.alici_iletisim)})</td><td>${esc(n.konu)}</td><td style="white-space:normal">${esc((n.mesaj || "").slice(0, 180))}</td></tr>`).join("") || '<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Müşteri bildirimi bulunamadı.</td></tr>'}</tbody>
+  </table></div>`;
+}

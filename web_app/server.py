@@ -146,6 +146,26 @@ def _is_demo_enabled() -> bool:
     return _is_cloud_demo_mode() or os.environ.get("KRG_ENABLE_DEMO") == "1"
 
 
+def _is_admin_panel_enabled() -> bool:
+    """Admin Paneli yalnızca yerel (local) kurulumda açıktır; bulut deploy ortamında gizlenir ve engellenir."""
+    if os.environ.get("KRG_ENABLE_CLOUD_ADMIN") == "1":
+        return True
+    if os.environ.get("KRG_HIDE_ADMIN") == "1":
+        return False
+    if _is_cloud_demo_mode():
+        return False
+    if any(os.environ.get(k) for k in ("RENDER", "RAILWAY_ENVIRONMENT", "FLY_APP_NAME", "VERCEL", "K_SERVICE", "DYNO")):
+        return False
+    return True
+
+
+def _allowed_views_for(role: str) -> List[str]:
+    views = list(ROLE_ALLOWED_VIEWS.get(role, ["tracking"]))
+    if not _is_admin_panel_enabled() and "admin" in views:
+        views.remove("admin")
+    return views
+
+
 def _block_demo(actor: Dict[str, Any]) -> None:
     if actor.get("is_demo"):
         raise HTTPException(status_code=403, detail="Vitrin Demo oturumunda kullanıcı ve sistem ayarları değiştirilemez.")
@@ -310,6 +330,15 @@ def require_staff_or_admin(actor: Dict[str, Any] = Depends(current_actor)) -> Di
 def require_admin(actor: Dict[str, Any] = Depends(current_actor)) -> Dict[str, Any]:
     if actor["rol"] != ROLE_ADMIN:
         raise HTTPException(status_code=403, detail="Bu işlem yalnızca Yönetici (Admin) yetkisiyle yapılabilir.")
+    return actor
+
+
+def require_local_admin(actor: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    if not _is_admin_panel_enabled():
+        raise HTTPException(
+            status_code=403,
+            detail="Yönetici (Admin) Kontrol Paneli canlı/deploy ortamında güvenlik nedeniyle gizlenmiştir (yalnızca localde çalışır).",
+        )
     return actor
 
 
@@ -750,6 +779,7 @@ def api_meta_constants():
         "roles": ROLE_LIST,
         "cloud_demo": _is_cloud_demo_mode(),
         "demo_enabled": _is_demo_enabled(),
+        "admin_panel_enabled": _is_admin_panel_enabled(),
     }
 
 
@@ -767,7 +797,7 @@ def api_login(body: LoginIn):
     return {
         "token": tok,
         "user": user,
-        "allowed_views": ROLE_ALLOWED_VIEWS.get(user["rol"], ["tracking"]),
+        "allowed_views": _allowed_views_for(user["rol"]),
         "is_demo": False,
     }
 
@@ -799,7 +829,7 @@ def api_demo_login(body: DemoLoginIn):
     return {
         "token": tok,
         "user": {k: picked[k] for k in ("id", "kullanici_adi", "ad_soyad", "rol", "bagli_sube") if k in picked},
-        "allowed_views": ROLE_ALLOWED_VIEWS.get(picked["rol"], ["tracking"]),
+        "allowed_views": _allowed_views_for(picked["rol"]),
         "is_demo": True,
     }
 
@@ -827,7 +857,7 @@ def api_register(body: RegisterIn):
     return {
         "token": tok,
         "user": new_user,
-        "allowed_views": ROLE_ALLOWED_VIEWS.get(new_user["rol"], ["tracking"]),
+        "allowed_views": _allowed_views_for(new_user["rol"]),
         "is_demo": False,
     }
 
@@ -856,9 +886,10 @@ def api_forgot_reset(body: ForgotResetIn):
 def api_me(actor: Dict[str, Any] = Depends(current_actor)):
     return {
         "user": actor,
-        "allowed_views": ROLE_ALLOWED_VIEWS.get(actor["rol"], ["tracking"]),
+        "allowed_views": _allowed_views_for(actor["rol"]),
         "is_demo": bool(actor.get("is_demo")),
         "cloud_demo": _is_cloud_demo_mode(),
+        "admin_panel_enabled": _is_admin_panel_enabled(),
     }
 
 
@@ -1783,14 +1814,17 @@ def api_delete_vehicle(vehicle_id: int, actor: Dict[str, Any] = Depends(require_
 
 
 @app.get("/api/admin/overview")
-def api_admin_overview(actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_overview(actor: Dict[str, Any] = Depends(require_local_admin)):
     s = get_svc()
     users = s.db.get_all_users()
     for u in users:
         u.pop("sifre_hash", None)
         u.pop("guvenlik_cevabi_hash", None)
+        u["kayit_tr"] = format_dt_tr(u.get("olusturma_zamani"))
+    branches = ["Genel Merkez"] + [b["sube_adi"] for b in s.db.get_all_branches() if b["sube_adi"] != "Genel Merkez"]
     return {
         "users": users,
+        "branches": branches,
         "settings": {k: v for k, v in s.db.get_settings().items() if k != "web_token_secret"},
         "db_summary": s.db.get_db_summary(),
         "cache_stats": s.db.get_cache_stats(),
@@ -1799,8 +1833,19 @@ def api_admin_overview(actor: Dict[str, Any] = Depends(require_admin)):
     }
 
 
+@app.get("/api/admin/backup.db")
+def api_admin_backup_db(actor: Dict[str, Any] = Depends(require_local_admin)):
+    s = get_svc()
+    return _temp_file_response(
+        ".db",
+        f"karagoz_express_yedek_{datetime.now():%Y%m%d_%H%M}.db",
+        "application/octet-stream",
+        lambda p: s.db.backup_database(actor, p),
+    )
+
+
 @app.post("/api/admin/users")
-def api_admin_create_user(body: UserCreateIn, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_create_user(body: UserCreateIn, actor: Dict[str, Any] = Depends(require_local_admin)):
     _block_demo(actor)
     try:
         get_svc().db.create_user(actor, body.kullanici_adi, body.sifre, body.ad_soyad, body.rol, body.bagli_sube)
@@ -1810,7 +1855,7 @@ def api_admin_create_user(body: UserCreateIn, actor: Dict[str, Any] = Depends(re
 
 
 @app.put("/api/admin/users/{user_id}")
-def api_admin_update_user(user_id: int, body: UserUpdateIn, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_update_user(user_id: int, body: UserUpdateIn, actor: Dict[str, Any] = Depends(require_local_admin)):
     _block_demo(actor)
     try:
         get_svc().db.update_user(actor, user_id, body.ad_soyad, body.rol, body.bagli_sube, body.aktif, body.yeni_sifre)
@@ -1820,7 +1865,7 @@ def api_admin_update_user(user_id: int, body: UserUpdateIn, actor: Dict[str, Any
 
 
 @app.delete("/api/admin/users/{user_id}")
-def api_admin_delete_user(user_id: int, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_delete_user(user_id: int, actor: Dict[str, Any] = Depends(require_local_admin)):
     _block_demo(actor)
     try:
         get_svc().db.delete_user(actor, user_id)
@@ -1830,7 +1875,7 @@ def api_admin_delete_user(user_id: int, actor: Dict[str, Any] = Depends(require_
 
 
 @app.get("/api/admin/audit")
-def api_admin_audit(user_filter: str = "", tracking_query: str = "", action_filter: str = "", actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_audit(user_filter: str = "", tracking_query: str = "", action_filter: str = "", actor: Dict[str, Any] = Depends(require_local_admin)):
     rows = get_svc().db.get_audit_logs(user_filter=user_filter, tracking_query=tracking_query, action_filter=action_filter)[:150]
     for r in rows:
         r["zaman_tr"] = format_dt_tr(r["zaman"])
@@ -1838,7 +1883,7 @@ def api_admin_audit(user_filter: str = "", tracking_query: str = "", action_filt
 
 
 @app.get("/api/admin/notifications")
-def api_admin_notifications(q: str = "", channel: str = "Tümü", actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_notifications(q: str = "", channel: str = "Tümü", actor: Dict[str, Any] = Depends(require_local_admin)):
     rows = get_svc().db.get_customer_notifications(tracking_query=q, channel=channel)[:150]
     for r in rows:
         r["zaman_tr"] = format_dt_tr(r["zaman"])
@@ -1846,7 +1891,7 @@ def api_admin_notifications(q: str = "", channel: str = "Tümü", actor: Dict[st
 
 
 @app.put("/api/admin/settings")
-def api_admin_settings(updates: Dict[str, str], actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_settings(updates: Dict[str, str], actor: Dict[str, Any] = Depends(require_local_admin)):
     _block_demo(actor)
     clean = {k: v for k, v in updates.items() if k != "web_token_secret"}
     try:
@@ -1857,7 +1902,7 @@ def api_admin_settings(updates: Dict[str, str], actor: Dict[str, Any] = Depends(
 
 
 @app.post("/api/admin/kpi-targets")
-def api_admin_save_kpi(body: KpiTargetIn, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_save_kpi(body: KpiTargetIn, actor: Dict[str, Any] = Depends(require_local_admin)):
     try:
         get_svc().db.save_kpi_target(actor, body.hedef_tipi, body.hedef_adi, body.sla_hedef_yuzde, body.aylik_ciro_hedef, body.hareketsiz_esik_saat)
         return {"ok": True}
@@ -1866,7 +1911,7 @@ def api_admin_save_kpi(body: KpiTargetIn, actor: Dict[str, Any] = Depends(requir
 
 
 @app.delete("/api/admin/kpi-targets/{target_id}")
-def api_admin_del_kpi(target_id: int, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_del_kpi(target_id: int, actor: Dict[str, Any] = Depends(require_local_admin)):
     try:
         get_svc().db.delete_kpi_target(actor, target_id)
         return {"ok": True}
@@ -1875,7 +1920,7 @@ def api_admin_del_kpi(target_id: int, actor: Dict[str, Any] = Depends(require_ad
 
 
 @app.post("/api/admin/trash/{trash_id}/restore")
-def api_admin_restore_trash(trash_id: int, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_restore_trash(trash_id: int, actor: Dict[str, Any] = Depends(require_local_admin)):
     try:
         lbl = get_svc().db.restore_trash_item(actor, trash_id)
         return {"ok": True, "restored": lbl}
@@ -1884,7 +1929,7 @@ def api_admin_restore_trash(trash_id: int, actor: Dict[str, Any] = Depends(requi
 
 
 @app.delete("/api/admin/trash/{trash_id}")
-def api_admin_purge_trash(trash_id: int, actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_purge_trash(trash_id: int, actor: Dict[str, Any] = Depends(require_local_admin)):
     try:
         get_svc().db.purge_trash_item(actor, trash_id)
         return {"ok": True}
@@ -1893,14 +1938,14 @@ def api_admin_purge_trash(trash_id: int, actor: Dict[str, Any] = Depends(require
 
 
 @app.post("/api/admin/demo/load")
-def api_admin_load_demo(actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_load_demo(actor: Dict[str, Any] = Depends(require_local_admin)):
     from demo_data import load_rich_demo_data
     res = load_rich_demo_data(get_svc().db, actor)
     return {"ok": True, "summary": res}
 
 
 @app.post("/api/admin/demo/reset")
-def api_admin_reset_db(actor: Dict[str, Any] = Depends(require_admin)):
+def api_admin_reset_db(actor: Dict[str, Any] = Depends(require_local_admin)):
     from demo_data import reset_database
     reset_database(get_svc().db, actor)
     return {"ok": True}

@@ -1,8 +1,8 @@
-const CACHE_NAME = "karagoz-express-pwa-v10";
+const CACHE_NAME = "karagoz-express-pwa-v11";
 const STATIC_ASSETS = [
-  "/static/style.css?v=10",
-  "/static/app.js?v=10",
-  "/static/desktop_pages.js?v=10",
+  "/static/style.css?v=11",
+  "/static/app.js?v=11",
+  "/static/desktop_pages.js?v=11",
   "/manifest.json",
   "/logo.png",
   "/assets/banner_dark.png",

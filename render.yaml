@@ -11,3 +11,5 @@ services:
         value: "*"
       - key: KRG_ENABLE_DEMO
         value: "1"
+      - key: KRG_HIDE_ADMIN
+        value: "1"
