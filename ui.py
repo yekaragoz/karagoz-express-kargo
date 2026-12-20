@@ -719,62 +719,62 @@ class CargoApp(ctk.CTk):
         self.header_sub.pack(anchor="w")
 
         hr = ctk.CTkFrame(hdr, fg_color="transparent")
-        hr.pack(side="right", padx=8)
+        hr.pack(side="right", padx=6)
         self.busy_lbl = ctk.CTkLabel(hr, text="", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["accent"])
-        self.busy_lbl.pack(side="left", padx=(0, 4))
-        self.live_clock_lbl = ctk.CTkLabel(hr, text=f"🕒 {datetime.now():%d.%m.%Y %H:%M:%S}", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["text_muted"])
-        self.live_clock_lbl.pack(side="left", padx=(0, 5))
+        self.busy_lbl.pack(side="left", padx=(0, 3))
+        self.live_clock_lbl = ctk.CTkLabel(hr, text=f"🕒 {datetime.now():%d.%m %H:%M}", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["text_muted"])
+        self.live_clock_lbl.pack(side="left", padx=(0, 4))
         ctk.CTkButton(
-            hr, text="⌘ Ara", width=56, height=30, corner_radius=15,
+            hr, text="⌘ Ara", width=50, height=28, corner_radius=14,
             fg_color=pal["card_alt"], text_color=pal["text"], border_width=1, border_color=pal["border"],
             hover_color=pal["border"], font=ctk.CTkFont(size=10, weight="bold"), command=self._open_command_palette,
         ).pack(side="left", padx=(0, 3))
         ctk.CTkButton(
-            hr, text="📐 Desi", width=62, height=30, corner_radius=15,
+            hr, text="📐 Desi", width=56, height=28, corner_radius=14,
             fg_color=pal["secondary"], hover_color=pal["secondary_hover"],
             font=ctk.CTkFont(size=10, weight="bold"), command=self._open_desi_calculator,
         ).pack(side="left", padx=(0, 3))
         if not self.is_demo_mode:
             ctk.CTkButton(
-                hr, text="🔑 Şifre", width=60, height=30, corner_radius=15,
+                hr, text="🔑 Şifre", width=54, height=28, corner_radius=14,
                 fg_color=pal["card_alt"], text_color=pal["text"], border_width=1, border_color=pal["border"],
                 hover_color=pal["border"], font=ctk.CTkFont(size=10, weight="bold"), command=self._open_change_password,
             ).pack(side="left", padx=(0, 3))
             ctk.CTkButton(
-                hr, text="🔒 Kilitle", width=62, height=30, corner_radius=15,
+                hr, text="🔒 Kilitle", width=56, height=28, corner_radius=14,
                 fg_color=pal["card_alt"], text_color=pal["accent"], border_width=1, border_color=pal["accent"],
                 hover_color=pal["border"], font=ctk.CTkFont(size=10, weight="bold"), command=self._open_lock_screen,
-            ).pack(side="left", padx=(0, 4))
+            ).pack(side="left", padx=(0, 3))
         self.max_mode_btn = ctk.CTkButton(
-            hr, text="🗖 Tam Pencere", width=96, height=30, corner_radius=15,
+            hr, text="🗖 Pencere", width=76, height=28, corner_radius=14,
             fg_color=pal["card_alt"], text_color=pal["text"], border_width=1, border_color=pal["border"],
             hover_color=pal["border"], font=ctk.CTkFont(size=10, weight="bold"), command=self.win_mgr.toggle_maximized,
         )
         self.max_mode_btn.pack(side="left", padx=(0, 3))
         self.fs_mode_btn = ctk.CTkButton(
-            hr, text="⛶ Tam Ekran", width=86, height=30, corner_radius=15,
+            hr, text="⛶ Tam Ekran", width=78, height=28, corner_radius=14,
             fg_color=pal["card_alt"], text_color=pal["secondary"], border_width=1, border_color=pal["secondary"],
             hover_color=pal["border"], font=ctk.CTkFont(size=10, weight="bold"), command=self.win_mgr.toggle_fullscreen,
         )
-        self.fs_mode_btn.pack(side="left", padx=(0, 4))
+        self.fs_mode_btn.pack(side="left", padx=(0, 3))
         self.win_mgr.bind_buttons(self.max_mode_btn, self.fs_mode_btn)
 
         self.notif_bell_btn = ctk.CTkButton(
-            hr, text="🔔 0", width=56, height=30, corner_radius=15,
+            hr, text="🔔 0", width=50, height=28, corner_radius=14,
             fg_color=pal["danger"], hover_color="#B91C1C",
             font=ctk.CTkFont(size=10, weight="bold"), command=self._open_notifications_center,
         )
         self.notif_bell_btn.pack(side="left", padx=(0, 3))
-        self.delayed_alert_btn = ctk.CTkButton(hr, text="", height=30, corner_radius=15, font=ctk.CTkFont(size=10, weight="bold"), command=self._jump_to_delayed)
+        self.delayed_alert_btn = ctk.CTkButton(hr, text="", width=96, height=28, corner_radius=14, font=ctk.CTkFont(size=10, weight="bold"), command=self._jump_to_delayed)
         if role in (ROLE_ADMIN, ROLE_STAFF):
-            self.delayed_alert_btn.pack(side="left", padx=(0, 4))
+            self.delayed_alert_btn.pack(side="left", padx=(0, 3))
         ctk.CTkButton(
-            hr, text="↻", width=32, height=30, corner_radius=9, fg_color=pal["card_alt"], text_color=pal["text"],
+            hr, text="↻", width=30, height=28, corner_radius=9, fg_color=pal["card_alt"], text_color=pal["text"],
             border_width=1, border_color=pal["border"], hover_color=pal["border"], font=ctk.CTkFont(size=12, weight="bold"),
             command=lambda: self.navigate(self.current_view, force=True),
-        ).pack(side="left", padx=(0, 4))
+        ).pack(side="left", padx=(0, 3))
         ctk.CTkButton(
-            hr, text="🚪 Çıkış Yap", width=82, height=30, corner_radius=9,
+            hr, text="🚪 Çıkış", width=64, height=28, corner_radius=9,
             fg_color="transparent", border_width=1, border_color=pal["danger"],
             text_color=pal["danger"], hover_color=pal["danger_bg"],
             font=ctk.CTkFont(size=10, weight="bold"), command=self._logout,

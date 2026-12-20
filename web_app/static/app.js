@@ -362,9 +362,9 @@ function renderPublicResult(d, srcTxt) {
       <div class="row gap wrap"><span class="badge" style="background:${esc(d.status_color)}">${esc(d.durum)}</span><span id="pub-src-badge" class="prefetch-hint">${esc(srcTxt)}</span></div>
     </div>
     <div class="kpi-grid mt10">
-      <div class="kpi-card"><div class="kpi-lbl">📍 Mevcut Konum</div><div class="kpi-val" style="font-size:16px">${esc(d.mevcut_il)}</div><div class="kpi-sub">${esc(d.mevcut_sube)}</div></div>
-      <div class="kpi-card" style="border-top-color:var(--teal)"><div class="kpi-lbl">⏱️ Tahmini Teslimat</div><div class="kpi-val" style="font-size:16px">${esc(d.eta_tr)}</div><div class="kpi-sub">${esc(d.delay_text)}</div></div>
-      <div class="kpi-card" style="border-top-color:var(--amber)"><div class="kpi-lbl">📦 Paket</div><div class="kpi-val" style="font-size:16px">${fmtNum(d.agirlik)} kg / ${fmtNum(d.desi)} desi</div><div class="kpi-sub">${esc(d.ozel_etiketler || "Standart gönderi")}</div></div>
+      ${kpi("📍 Mevcut Konum", d.mevcut_il, d.mevcut_sube, "#EA580C", "icon_transit.png")}
+      ${kpi("⏱️ Tahmini Teslimat", d.eta_tr, d.delay_text, d.is_delayed ? "var(--danger)" : "var(--success)", d.is_delayed ? "icon_delayed.png" : "icon_delivered.png")}
+      ${kpi("📦 Paket", `${fmtNum(d.agirlik)} kg / ${fmtNum(d.desi)} desi`, d.ozel_etiketler || "Standart gönderi", "var(--amber)", "icon_total.png")}
     </div>
     <div class="row-between"><b>🧭 İstikamet İlerlemesi</b><b style="color:var(--success)">%${esc(d.progress_pct)}</b></div>
     <div class="pbar-track"><div class="pbar-fill" style="width:${Number(d.progress_pct) || 0}%"></div></div>
@@ -802,9 +802,9 @@ async function runDesiCalc() {
       },
     });
     $("dc-out").innerHTML = `<div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-lbl">Desi</div><div class="kpi-val">${fmtNum(d.desi, 2)}</div><div class="kpi-sub">Ücretlenen: ${fmtNum(d.ucretlendirilen_birim, 2)}</div></div>
-      <div class="kpi-card" style="border-top-color:var(--teal)"><div class="kpi-lbl">Mesafe</div><div class="kpi-val">${fmtNum(d.mesafe_km, 0)} km</div><div class="kpi-sub">[${esc(d.origin_plate)}] → [${esc(d.dest_plate)}]</div></div>
-      <div class="kpi-card" style="border-top-color:var(--success)"><div class="kpi-lbl">Tahmini Ücret</div><div class="kpi-val">${esc(d.toplam_tr)}</div><div class="kpi-sub">Teslim: ~${esc(d.estimated_hours)} saat</div></div></div>`;
+      ${kpi("Desi", fmtNum(d.desi, 2), `Ücretlenen: ${fmtNum(d.ucretlendirilen_birim, 2)}`, "#EA580C", "icon_total.png")}
+      ${kpi("Mesafe", `${fmtNum(d.mesafe_km, 0)} km`, `[${d.origin_plate}] → [${d.dest_plate}]`, "var(--teal)", "icon_transit.png")}
+      ${kpi("Tahmini Ücret", d.toplam_tr, `Teslim: ~${d.estimated_hours} saat`, "var(--success)", "icon_revenue.png")}</div>`;
   } catch (e) {
     $("dc-out").innerHTML = `<div class="err-msg">⚠ ${esc(e.message)}</div>`;
   }
@@ -823,8 +823,24 @@ const barRows = (pairs, color = "var(--accent)") => {
     )
     .join("");
 };
-const kpi = (lbl, val, sub, clr = "var(--accent)") =>
-  `<div class="kpi-card" style="border-top-color:${clr}"><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`;
+const kpi = (lbl, val, sub, clr = "var(--accent)", icon = "") =>
+  `<div class="kpi-card" style="border-top-color:${clr}"><div class="kpi-head">${icon ? `<img src="/assets/${esc(icon)}" class="kpi-icon" alt="" loading="lazy"/>` : ""}<div><div class="kpi-lbl">${esc(lbl)}</div><div class="kpi-val">${esc(val)}</div></div></div><div class="kpi-sub">${esc(sub)}</div></div>`;
+const pageBanner = (tag, title, sub, illus, actionsHtml = "", borderClr = "var(--accent)") =>
+  `<div class="page-banner" style="border-left-color:${borderClr}"><div><span class="tag-copper">${esc(tag)}</span><h2>${esc(title)}</h2><p class="muted sm">${esc(sub)}</p>${actionsHtml ? `<div class="row gap wrap mt10">${actionsHtml}</div>` : ""}</div><img src="/assets/${esc(illus)}" class="banner-illus" alt="" loading="lazy"/></div>`;
+const COL_PALETTE = ["#EA580C", "#D97706", "#0D9488", "#16A34A", "#CA8A04", "#B45309", "#0F766E", "#C2410C"];
+const colChart = (pairs, customColors = null) => {
+  if (!pairs || !pairs.length) return `<div class="muted">Veri yok.</div>`;
+  const mx = Math.max(1, ...pairs.map((p) => Number(p[1]) || 0));
+  const bars = pairs
+    .map(([lbl, val, clr], i) => {
+      const pct = Math.max(4, Math.round(((Number(val) || 0) / mx) * 100));
+      const c = clr || (customColors && customColors[i]) || COL_PALETTE[i % COL_PALETTE.length];
+      return `<div class="col-item" title="${esc(lbl)}: ${esc(val)}"><span class="col-val">${esc(typeof val === "number" ? fmtNum(val) : val)}</span><div class="col-bar" style="height:${pct}%;background:${c}"></div></div>`;
+    })
+    .join("");
+  const lbls = pairs.map(([lbl]) => `<div class="col-lbl" title="${esc(lbl)}">${esc(lbl)}</div>`).join("");
+  return `<div class="col-chart">${bars}</div><div class="col-lbls">${lbls}</div>`;
+};
 const isStaff = () => S.user && (S.user.rol === "Yönetici" || S.user.rol === "Şube Personeli");
 const isAdmin = () => S.user && S.user.rol === "Yönetici";
 
@@ -839,44 +855,63 @@ PAGES.dashboard = async (root) => {
   root.innerHTML = `
     <div class="card track-hero" style="margin-bottom:16px">
       <div class="track-hero-head">
-        <div><span class="tag-copper">🚚 CANLI LOJİSTİK OPERASYON MERKEZİ</span>
+        <div><span class="tag-copper">🚚 KARAGÖZ EXPRESS LOJİSTİK • CANLI OPERASYON MERKEZİ</span>
         <h1>Hoş geldiniz, ${esc(S.user.ad_soyad)}</h1>
-        <p class="muted">${d.total} gönderi • ${d.in_transit} yolda • ${d.out_for_delivery} dağıtımda • ${d.branch_count} aktif şube & ${d.active_vehicles}/${d.total_vehicles} hazır araç</p>
+        <p class="muted">${d.total} toplam gönderi • ${d.in_transit} yolda/aktarmada • ${d.out_for_delivery} dağıtımda • ${d.branch_count} aktif şube & ${d.active_vehicles}/${d.total_vehicles} hazır araç</p>
         <div class="row gap wrap mt10">
           <button class="btn btn-primary" onclick="goPage('new_shipment')">📦 Yeni Kargo</button>
-          <button class="btn btn-teal" onclick="goPage('radar')">🛰️ Canlı Radar</button>
+          <button class="btn btn-teal" onclick="goPage('radar')">🛰️ Canlı Filo Radarı</button>
           <button class="btn btn-ghost" onclick="goPage('tracking')">🧭 Kargo Sorgula</button>
           <button class="btn btn-ghost" onclick="downloadFile('/api/reports/executive.pdf')">📄 Yönetici Özeti PDF</button>
         </div></div>
-        <img src="/assets/hero_truck.png" class="hero-illus desktop-only" alt=""/>
+        <img src="/assets/hero_truck.png" class="hero-illus desktop-only" alt="Karagöz Express Filo"/>
       </div>
     </div>
     <div class="kpi-grid">
-      ${kpi("Toplam Kargo", d.total, "Kayıtlı tüm gönderiler")}
-      ${kpi("Yolda / Aktarmada", d.in_transit, "Şube & aktarma hattında", "var(--amber)")}
-      ${kpi("Dağıtımda", d.out_for_delivery, "Kurye teslimatında", "var(--teal)")}
-      ${kpi("Bugün Teslim", d.delivered_today, "Bugün tamamlanan", "var(--success)")}
-      ${kpi("Gecikmiş", d.delayed_count, "Tahmini süreyi aşan", "var(--danger)")}
-      ${kpi("Toplam Gelir", d.total_revenue_tr, "Taşıma cirosu", "#B45309")}
+      ${kpi("Toplam Kargo", d.total, "Kayıtlı tüm gönderiler", "#EA580C", "icon_total.png")}
+      ${kpi("Yolda / Aktarmada", d.in_transit, "Şube & aktarma hattında", "#D97706", "icon_transit.png")}
+      ${kpi("Dağıtımda", d.out_for_delivery, "Kurye teslimatında", "#0D9488", "icon_delivery.png")}
+      ${kpi("Bugün Teslim", d.delivered_today, "Bugün tamamlanan", "#16A34A", "icon_delivered.png")}
+      ${kpi("Gecikmiş Gönderi", d.delayed_count, "Tahmini süreyi aşan", "#E11D48", "icon_delayed.png")}
+      ${kpi("Toplam Gelir", d.total_revenue_tr, "Toplam taşıma cirosu", "#B45309", "icon_revenue.png")}
     </div>
     <div class="grid-2">
-      <div class="card"><h3 class="mb12">📊 Durum Bazlı Dağılım</h3>${barRows(st.map((s) => [s.replace("Çıkış Şubesinden Yola Çıktı", "Yola Çıktı"), d.status_counts[s] || 0, colors[s]]))}</div>
-      <div class="card"><h3 class="mb12">🏙️ Şehir Yoğunluğu (Çıkış + Varış)</h3>${barRows(d.top_cities.map((c) => [c[0], c[1]]), "var(--teal)")}</div>
+      <div class="card"><div class="row-between mb12"><h3>📊 Durum Bazlı Kargo Dağılımı</h3><span class="sm" style="color:var(--teal);font-weight:700">Canlı Veri</span></div>${barRows(st.map((s) => [s.replace("Çıkış Şubesinden Yola Çıktı", "Yola Çıktı").replace("Aktarma Merkezinde", "Aktarmada"), d.status_counts[s] || 0, colors[s]]))}</div>
+      <div class="card"><div class="row-between mb12"><h3>🏙️ Şehir Bazlı Kargo Yoğunluğu (Çıkış + Varış)</h3><span class="sm" style="color:var(--teal);font-weight:700">SQLite İndeksli</span></div>${colChart(d.top_cities.slice(0, 8).map((c) => [c[0], c[1]]))}</div>
+    </div>
+    <div class="showcase-duo">
+      <div class="card showcase-item">
+        <img src="/assets/illus_route.png" class="showcase-img" alt="Türkiye Rota Ağı" loading="lazy"/>
+        <div>
+          <h3 style="color:var(--accent);font-size:15px">Türkiye Geneli Aktarma & Filo Ağı</h3>
+          <p class="muted sm mt6">${d.branch_count} aktif şube ve aktarma merkezi üzerinden ${d.active_vehicles} aktif araçla kesintisiz 81 il sevkiyat takibi.</p>
+          <button class="btn btn-sm btn-primary mt10" onclick="goPage('radar')">Canlı Radarı Aç →</button>
+        </div>
+      </div>
+      <div class="card showcase-item">
+        <img src="/assets/illus_package.png" class="showcase-img" alt="Dijital İmza ve Etiket" loading="lazy"/>
+        <div>
+          <h3 style="color:var(--teal);font-size:15px">Dijital İmza, 4'lü Etiket & KDV'li Fatura</h3>
+          <p class="muted sm mt6">QR/Barkod doğrulama, 4 haneli teslimat PIN'i, toplu PDF etiket ve kurumsal finansal raporlar tek ekranda.</p>
+          <button class="btn btn-sm btn-teal mt10" onclick="goPage('operations')">Operasyon & Liste →</button>
+        </div>
+      </div>
     </div>
     <div class="grid-2 mt14">
-      <div class="card"><h3 class="mb12" style="color:var(--danger)">⚠️ Gecikmiş & Öncelikli</h3>
+      <div class="card"><h3 class="mb12" style="color:var(--danger)">⚠️ Gecikmiş & Öncelikli Kargolar</h3>
         ${d.delayed_list.length ? d.delayed_list.map((s) => `<div class="row-between card mb6" style="padding:10px;background:var(--danger-bg)"><div><b>${esc(s.takip_no)}</b> • ${esc(s.gonderici_il)} → ${esc(s.alici_il)}<div class="sm muted">${esc(s.mevcut_sube)} • ${esc(s.delay_text)}</div></div><button class="btn btn-sm btn-danger" onclick="openTrackingFor('${esc(s.takip_no)}')">İncele</button></div>`).join("") : '<div class="muted">✔ Tüm kargolar zamanında.</div>'}
       </div>
-      <div class="card"><h3 class="mb12">🕒 Son Hareketler</h3>
+      <div class="card"><h3 class="mb12">🕒 Son Lojistik Hareketleri</h3>
         ${d.recent_history.map((h) => `<div class="row-between card mb6" style="padding:10px"><div><b>${esc(h.takip_no)}</b> • ${esc(h.durum)}<div class="sm muted">${esc(h.zaman_tr)} • ${esc(h.il)} - ${esc(h.sube)}</div></div><button class="btn btn-sm btn-primary" onclick="openTrackingFor('${esc(h.takip_no)}')">Takip</button></div>`).join("")}
       </div>
     </div>
-    <div class="muted sm mt10">RAM önbellek: ${d.cache_stats.hits} isabet / ${d.cache_stats.misses} ıska • TTL ${d.cache_stats.ttl_s}s</div>`;
+    <div class="muted sm mt10">⚡ RAM önbellek: ${d.cache_stats.hits} isabet / ${d.cache_stats.misses} ıska • TTL ${d.cache_stats.ttl_s}s</div>`;
 };
 
 // --- 7.2 KARGO SORGULAMA & ROTA ---
 PAGES.tracking = async (root) => {
   root.innerHTML = `
+    ${pageBanner("🧭 ANLIK KONUM & 81 İL ROTA SİMÜLASYONU", "Kargo Sorgulama & Canlı Rota Takibi", "60 saniyelik RAM önbelleği, UNIQUE INDEX sorgusu, yazarken ön yükleme ve gerçek GeoJSON 81 il haritasıyla anlık takip.", "illus_tracking.png")}
     <div class="card mb12">
       <form class="track-search-row" style="margin-top:0" onsubmit="event.preventDefault();runAuthTrack($('trk-in').value)">
         <input id="trk-in" class="track-input" placeholder="Takip numarası (yazarken ön yüklenir)" autocomplete="off" oninput="scheduleAuthPrefetch()"/>
@@ -955,10 +990,10 @@ async function runAuthTrack(tn, force = false) {
       <div class="row-between"><div><h2>${esc(sh.takip_no)}</h2><div class="muted">${esc(sh.gonderici_il)} (${esc(sh.gonderici_ilce)}) → ${esc(sh.alici_il)} (${esc(sh.alici_ilce)}) • ${fmtNum(sh.mesafe_km, 0)} km</div></div>
       <div class="row gap wrap">${statusBadge(sh)}<span class="prefetch-hint">${esc(d._src)}</span></div></div>
       <div class="kpi-grid mt10">
-        ${kpi("📍 Mevcut Konum", sh.mevcut_il, sh.mevcut_sube)}
-        ${kpi("🚛 Araç / Kurye", sh.arac_plaka || "-", `${sh.kurye_adi || "-"} • Kalkış ${sh.kalkis_tr}`, "var(--teal)")}
-        ${kpi("⏱️ Tahmini Teslimat", sh.eta_tr, sh.delay_text, sh.is_delayed ? "var(--danger)" : "var(--success)")}
-        ${kpi("📦 Paket & Ödeme", `${fmtNum(sh.agirlik)} kg / ${fmtNum(sh.desi)} ds`, `${sh.odeme_turu} • ${sh.ucret_tr}${sh.teslim_kodu && isStaff() ? " • PIN " + sh.teslim_kodu : ""}`, "var(--amber)")}
+        ${kpi("📍 Mevcut Konum", sh.mevcut_il, sh.mevcut_sube, "#EA580C", "icon_transit.png")}
+        ${kpi("🚛 Araç / Kurye", sh.arac_plaka || "-", `${sh.kurye_adi || "-"} • Kalkış ${sh.kalkis_tr}`, "var(--teal)", "icon_delivery.png")}
+        ${kpi("⏱️ Tahmini Teslimat", sh.eta_tr, sh.delay_text, sh.is_delayed ? "var(--danger)" : "var(--success)", sh.is_delayed ? "icon_delayed.png" : "icon_delivered.png")}
+        ${kpi("📦 Paket & Ödeme", `${fmtNum(sh.agirlik)} kg / ${fmtNum(sh.desi)} ds`, `${sh.odeme_turu} • ${sh.ucret_tr}${sh.teslim_kodu && isStaff() ? " • PIN " + sh.teslim_kodu : ""}`, "var(--amber)", "icon_total.png")}
       </div>
       <div class="sm muted">Gönderici: ${esc(sh.gonderici_ad)} (${esc(sh.gonderici_tel)}) • Alıcı: ${esc(sh.alici_ad)} (${esc(sh.alici_tel)}) ${sh.ozel_etiketler ? "• Özel: " + esc(sh.ozel_etiketler) : ""} ${sh.teslim_alan_ad ? "• Teslim Alan: " + esc(sh.teslim_alan_ad) : ""}</div>
       <div class="row gap wrap mt10">
@@ -1004,7 +1039,8 @@ PAGES.radar = async (root) => {
   if (!root.isConnected) return;
   const top = Object.entries(d.city_counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
   root.innerHTML = `
-    <div class="kpi-grid">${kpi("Aktif Kargo", d.active_count, "Haritada izlenen")}${kpi("Gecikmiş", d.delayed_count, "Kırmızı işaretli", "var(--danger)")}${kpi("Aktif İl", d.active_cities, "81 il içinden", "var(--teal)")}</div>
+    ${pageBanner("🛰️ 81 İL GERÇEK GEOJSON FİLO TAKİBİ", "Türkiye Geneli Canlı Filo Radarı", "Tüm aktif gönderi ve araçların 81 il üzerindeki anlık dağılımını, yoğunluk haritasını ve gecikme uyarılarını tek ekranda izleyin.", "illus_route.png", "", "var(--teal)")}
+    <div class="kpi-grid">${kpi("Aktif Kargo", d.active_count, "Haritada canlı izlenen", "#EA580C", "icon_transit.png")}${kpi("Gecikmiş Gönderi", d.delayed_count, "Kırmızı acil işaretli", "var(--danger)", "icon_delayed.png")}${kpi("Aktif İl", d.active_cities, "81 il içinden sevkiyat", "var(--teal)", "icon_delivery.png")}</div>
     <div class="card mb12"><div id="radar-map" class="map-stage"><div class="muted" style="padding:60px;text-align:center">🛰️ Radar yükleniyor...</div></div></div>
     <div class="grid-2"><div class="card"><h3 class="mb12">🏙️ En Yoğun İller</h3>${barRows(top)}</div>
     <div class="card"><h3 class="mb12">🚚 Aktif Kargolar</h3><div style="max-height:360px;overflow:auto">${d.points.map((p) => `<div class="row-between card mb6" style="padding:9px"><div><b>${esc(p.takip_no)}</b> <span class="badge" style="background:${p.is_delayed ? "var(--danger)" : esc(p.status_color)}">${esc(p.durum)}</span><div class="sm muted">${esc(p.gonderici_il)} → ${esc(p.alici_il)} • Şu an: ${esc(p.mevcut_il)} • ${esc(p.arac_plaka || "-")}</div></div><button class="btn btn-sm btn-primary" onclick="openTrackingFor('${esc(p.takip_no)}')">Aç</button></div>`).join("")}</div></div></div>`;
@@ -1015,6 +1051,7 @@ PAGES.radar = async (root) => {
 PAGES.operations = async (root) => {
   const cities = S.meta.cities_sorted;
   root.innerHTML = `
+    ${pageBanner("🚚 OPERASYON YÖNETİMİ & AKILLI ARAMA", "Operasyon & Kargo Listesi", "Doğal Türkçe akıllı arama, anlık filtreleme, 4'lü toplu barkod etiketi, %20 KDV'li fatura ve tek tıkla durum güncelleme.", "illus_package.png", `<button class="btn btn-sm btn-primary" onclick="goPage('new_shipment')">📦 Yeni Kargo</button><button class="btn btn-sm btn-teal" onclick="batchLabels()">🏷️ 4'lü Toplu Etiket</button>`, "var(--teal)")}
     <div class="card mb12">
       <div class="row gap wrap">
         <input id="smart-q" style="flex:1;min-width:240px" placeholder="🤖 Akıllı Arama: 'Ankara çıkışlı gecikmiş kargolar', 'kapıda ödemesi bekleyen', 'soğuk zincir'..." onkeydown="if(event.key==='Enter')runSmartSearch()"/>
@@ -1166,9 +1203,11 @@ async function saveOp(id, tn) {
 // --- 7.5 YENİ KARGO OLUŞTUR ---
 PAGES.new_shipment = async (root) => {
   const [fl, corp] = await Promise.all([api("/api/fleet"), api("/api/corporate").catch(() => ({ items: [] }))]);
+  if (!root.isConnected) return;
   const c = S.meta.cities_sorted;
   S.corpList = corp.items;
   root.innerHTML = `
+    ${pageBanner("📦 81 İL HAVERSİNE MESAFE & TARİFE MOTORU", "Yeni Kargo Kaydı Oluştur", "Otomatik takip numarası, kurumsal müşteri indirimi, araç kapasite/bakım koruması ve aktarma rota planı anında hesaplanır.", "hero_truck.png")}
     <div class="grid-2">
       <div class="card"><h3 class="mb12">📤 Gönderici Bilgileri</h3>
         <div class="form-grid-2"><div><label>Ad Soyad *</label><input id="ns-gad"/></div><div><label>Telefon *</label><input id="ns-gtel" type="tel"/></div>
@@ -1225,7 +1264,7 @@ async function nsFee() {
         discount_pct: corp ? corp.indirim_orani : 0,
       },
     });
-    $("ns-fee").innerHTML = `<div class="kpi-grid">${kpi("Mesafe (Haversine)", fmtNum(d.mesafe_km, 0) + " km", `[${d.origin_plate}] → [${d.dest_plate}]`, "var(--teal)")}${kpi("Ücretlenen Birim", fmtNum(d.ucretlendirilen_birim, 2), "max(kg, desi)", "var(--amber)")}${kpi("Tahmini Teslim", "~" + d.estimated_hours + " saat", d.indirim_orani ? `%${fmtNum(d.indirim_orani)} kurumsal indirim` : "Standart tarife")}${kpi("Toplam Ücret", d.toplam_tr, `Ara toplam ${fmtTL(d.ara_toplam)}`, "var(--success)")}</div>`;
+    $("ns-fee").innerHTML = `<div class="kpi-grid">${kpi("Mesafe (Haversine)", fmtNum(d.mesafe_km, 0) + " km", `[${d.origin_plate}] → [${d.dest_plate}]`, "var(--teal)", "icon_transit.png")}${kpi("Ücretlenen Birim", fmtNum(d.ucretlendirilen_birim, 2), "max(kg, desi)", "var(--amber)", "icon_total.png")}${kpi("Tahmini Teslim", "~" + d.estimated_hours + " saat", d.indirim_orani ? `%${fmtNum(d.indirim_orani)} kurumsal indirim` : "Standart tarife", "#EA580C", "icon_delivery.png")}${kpi("Toplam Ücret", d.toplam_tr, `Ara toplam ${fmtTL(d.ara_toplam)}`, "var(--success)", "icon_revenue.png")}</div>`;
   } catch (_e) {}
 }
 async function nsSave() {
@@ -1271,7 +1310,9 @@ async function nsSave() {
 // --- 7.6 HIZLI OKUT-GEÇ ---
 PAGES.quick_scan = async (root) => {
   const br = await api("/api/branches");
+  if (!root.isConnected) return;
   root.innerHTML = `
+    ${pageBanner("⚡ SERİ BARKOD & QR KABUL İSTASYONU", "Şube Hızlı Okut-Geç İstasyonu", "Barkod okuyucuyla art arda kargo okutun; durum, şube konumu, hareket geçmişi ve alıcı bildirimi milisaniyeler içinde işlensin.", "illus_scanner.png", "", "var(--teal)")}
     <div class="card mb12"><h3 class="mb12">⚡ Seri Barkod Kabul & Sevkiyat İstasyonu</h3>
       <div class="form-grid-3">
         <div><label>Toplu Durum</label><select id="qs-st">${opts(S.meta.statuses, "Aktarma Merkezinde")}</select></div>
@@ -1305,6 +1346,7 @@ async function qsScan() {
 // --- 7.7 KURYE PANELİ ---
 PAGES.courier_panel = async (root) => {
   root.innerHTML = `
+    ${pageBanner("🛵 DİJİTAL İMZA, 4 HANELİ PIN & AKILLI DAĞITIM", "Kurye Teslimat & Zimmet Paneli", "Soğuk zincir, ekspres ve ilçe yakınlığına göre akıllı dağıtım sırası oluşturun; alıcı imzası ve PIN ile teslimatı doğrulayın.", "illus_courier.png", `<button class="btn btn-sm btn-teal" onclick="S.cpSmart=!S.cpSmart;loadCourier()">🧠 Akıllı Dağıtım Sırası</button>`, "var(--success)")}
     <div class="card mb12"><div class="row-between"><h3>🛵 Zimmetli Kargolarım</h3>
       <div class="row gap wrap"><label class="inline-chk"><input id="cp-all" type="checkbox" onchange="loadCourier()"/> Teslim edilenleri de göster</label>
       <button id="cp-smart" class="btn btn-sm btn-teal" onclick="S.cpSmart=!S.cpSmart;loadCourier()">🧠 Akıllı Dağıtım Sırası</button></div></div>
@@ -1420,7 +1462,10 @@ async function cpComplete(id, delivered) {
 // --- 7.8 SEFER & MANİFESTO ---
 PAGES.voyages = async (root) => {
   const d = await api("/api/voyages");
+  if (!root.isConnected) return;
   root.innerHTML = `
+    ${pageBanner("📋 TOPLU ARAÇ YÜKLEME & PDF SEFER MANİFESTOSU", "Sefer ve Manifesto Yönetimi", "Aynı güzergâha giden paketleri tek sefer altında birleştirin, tek tıkla araçtaki tüm kargoları güncelleyin ve resmi şoför manifestosu alın.", "illus_voyage.png", `<button class="btn btn-sm btn-primary" onclick="openVoyageCreate()">➕ Yeni Sefer Oluştur</button>`)}
+    <div class="kpi-grid">${kpi("Toplam Sefer", d.items.length, "Planlı & yoldaki seferler", "#EA580C", "icon_transit.png")}${kpi("Yüklenebilir Kargo", d.available.length, "Sefere eklenmeyi bekleyen", "var(--teal)", "icon_total.png")}${kpi("Seferdeki Paket", d.items.reduce((a, v) => a + v.kargo_sayisi, 0), "Manifestoya bağlı toplam", "var(--amber)", "icon_delivery.png")}</div>
     <div class="row-between mb12"><b class="muted">${d.items.length} sefer • ${d.available.length} sefere eklenebilir aktif kargo</b><button class="btn btn-primary" onclick="openVoyageCreate()">➕ Yeni Sefer Oluştur</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>Sefer No</th><th>Araç / Şoför</th><th>Hat</th><th>Durum</th><th>Paket</th><th>Yük</th><th>COD</th><th>Kalkış</th><th>İşlem</th></tr></thead><tbody>
     ${d.items.map((v) => `<tr><td><b>${esc(v.sefer_no)}</b></td><td>${esc(v.arac_plaka)}<div class="sm muted">${esc(v.surucu_kurye || "-")}</div></td><td>${esc(v.cikis_il)} → ${esc(v.hedef_il)}</td><td><span class="badge">${esc(v.durum)}</span></td><td>${v.kargo_sayisi}</td><td>${fmtNum(v.toplam_kg)} kg / ${fmtNum(v.toplam_desi)} ds</td><td>${fmtTL(v.toplam_cod)}</td><td>${esc(v.kalkis_tr)}</td>
@@ -1497,9 +1542,14 @@ async function delVoyage(id) {
 // --- 7.9 KURUMSAL CARİ ---
 PAGES.corporate = async (root) => {
   const d = await api("/api/corporate");
+  if (!root.isConnected) return;
   S.corpList = d.items;
+  const totBal = d.items.reduce((a, c) => a + c.bakiye, 0);
+  const totMo = d.items.reduce((a, c) => a + c.aylik_gonderi_sayisi, 0);
   root.innerHTML = `
-    <div class="row-between mb12"><b class="muted">${d.items.length} kurumsal müşteri • Toplam bakiye ${fmtTL(d.items.reduce((a, c) => a + c.bakiye, 0))}</b><button class="btn btn-primary" onclick="openCorpForm()">➕ Yeni Kurumsal Müşteri</button></div>
+    ${pageBanner("🏛️ E-TİCARET İNDİRİMLİ TARİFE & CARİ HESAP", "Kurumsal Müşteri Carisi", "Anlaşmalı şirketlerin özel indirim oranlarını, aylık gönderi hacmini, tahsilatlarını ve resmi PDF hesap ekstrelerini yönetin.", "illus_corporate.png", `<button class="btn btn-sm btn-primary" onclick="openCorpForm()">➕ Yeni Kurumsal Müşteri</button>`, "var(--amber)")}
+    <div class="kpi-grid">${kpi("Kurumsal Müşteri", d.items.length, "Anlaşmalı aktif firmalar", "#EA580C", "icon_total.png")}${kpi("Bu Ay Gönderi", totMo, "Kurumsal sözleşmeli paket", "var(--teal)", "icon_delivery.png")}${kpi("Toplam Net Bakiye", fmtTL(totBal), "Tahsil edilecek cari alacak", totBal > 0 ? "var(--danger)" : "var(--success)", "icon_revenue.png")}</div>
+    <div class="row-between mb12"><b class="muted">${d.items.length} kurumsal müşteri • Toplam bakiye ${fmtTL(totBal)}</b><button class="btn btn-primary" onclick="openCorpForm()">➕ Yeni Kurumsal Müşteri</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>Firma</th><th>Yetkili</th><th>İndirim</th><th>Bu Ay</th><th>Toplam Gönderi</th><th>Borç</th><th>Tahsilat</th><th>Bakiye</th><th>İşlem</th></tr></thead><tbody>
     ${d.items.map((c) => `<tr><td><b>${esc(c.firma_adi)}</b><div class="sm muted">${esc(c.il)} • VKN ${esc(c.vergi_no || "-")}</div></td><td>${esc(c.yetkili_ad)}<div class="sm muted">${esc(c.telefon)}</div></td><td>%${fmtNum(c.indirim_orani)}</td><td>${c.aylik_gonderi_sayisi} (${fmtTL(c.aylik_gonderi_tutari)})</td><td>${c.toplam_gonderi}</td><td>${fmtTL(c.toplam_borc)}</td><td>${fmtTL(c.toplam_tahsilat)}</td><td><b style="color:${c.bakiye > 0 ? "var(--danger)" : "var(--success)"}">${fmtTL(c.bakiye)}</b></td>
       <td><div class="row gap"><button class="btn btn-sm btn-success" onclick="openCorpPay(${c.id})">💰</button><button class="btn btn-sm btn-ghost" onclick="openCorpLedger(${c.id})">📒</button><button class="btn btn-sm btn-amber" onclick="downloadFile('/api/corporate/${c.id}/statement.pdf')">📄</button><button class="btn btn-sm btn-ghost" onclick="openCorpForm(${c.id})">✏️</button>${isAdmin() ? `<button class="btn btn-sm btn-danger" onclick="delCorp(${c.id})">🗑️</button>` : ""}</div></td></tr>`).join("") || '<tr><td colspan="9" class="muted">Kayıt yok.</td></tr>'}
@@ -1570,9 +1620,11 @@ async function delCorp(id) {
 // --- 7.10 KAPIDA ÖDEME (COD) ---
 PAGES.cod = async (root) => {
   const d = await api("/api/cod");
+  if (!root.isConnected) return;
   const s = d.summary;
   root.innerHTML = `
-    <div class="kpi-grid">${kpi("Bekliyor", fmtTL(s.tutarlar["Bekliyor"]), s.sayilar["Bekliyor"] + " kayıt", "var(--muted)")}${kpi("Kuryede", fmtTL(s.tutarlar["Kuryede"]), s.sayilar["Kuryede"] + " kayıt", "var(--amber)")}${kpi("Şubede", fmtTL(s.tutarlar["Şubede"]), s.sayilar["Şubede"] + " kayıt", "var(--teal)")}${kpi("Göndericiye Aktarıldı", fmtTL(s.tutarlar["Göndericiye Aktarıldı"]), s.sayilar["Göndericiye Aktarıldı"] + " kayıt", "var(--success)")}${kpi("Finansal Açık", fmtTL(s.finansal_acik), `Nakit ${fmtTL(s.nakit_toplam)} • Kart ${fmtTL(s.kart_toplam)}`, "var(--danger)")}</div>
+    ${pageBanner("💵 NAKİT / KART TAHSİLAT & FİNANSAL MUTABAKAT", "Kapıda Ödeme (COD) Mutabakatı", "Kuryenin alıcıdan tahsil ettiği ürün bedellerini Kuryede → Şubede → Göndericiye Aktarıldı aşamalarıyla sıfır açıkla takip edin.", "illus_cod.png", "", "var(--teal)")}
+    <div class="kpi-grid">${kpi("Bekliyor", fmtTL(s.tutarlar["Bekliyor"]), s.sayilar["Bekliyor"] + " kayıt", "var(--muted)", "icon_total.png")}${kpi("Kuryede", fmtTL(s.tutarlar["Kuryede"]), s.sayilar["Kuryede"] + " kayıt", "var(--amber)", "icon_delivery.png")}${kpi("Şubede", fmtTL(s.tutarlar["Şubede"]), s.sayilar["Şubede"] + " kayıt", "var(--teal)", "icon_transit.png")}${kpi("Göndericiye Aktarıldı", fmtTL(s.tutarlar["Göndericiye Aktarıldı"]), s.sayilar["Göndericiye Aktarıldı"] + " kayıt", "var(--success)", "icon_delivered.png")}${kpi("Finansal Açık", fmtTL(s.finansal_acik), `Nakit ${fmtTL(s.nakit_toplam)} • Kart ${fmtTL(s.kart_toplam)}`, "var(--danger)", "icon_revenue.png")}</div>
     <div class="tbl-wrap"><table><thead><tr><th>Takip No</th><th>Gönderici → Alıcı</th><th>Kurye / Şube</th><th>Ürün Bedeli</th><th>Yöntem</th><th>Aşama</th><th>İşlem</th></tr></thead><tbody>
     ${d.items.map((r) => `<tr><td><b>${esc(r.takip_no)}</b><div class="sm muted">${esc(r.kargo_durumu)}</div></td><td>${esc(r.gonderici_ad)} → ${esc(r.alici_ad)}</td><td>${esc(r.kurye_adi || "-")}<div class="sm muted">${esc(r.sube_adi || "")}</div></td><td><b>${fmtTL(r.urun_bedeli)}</b></td><td>${esc(r.tahsil_yontemi)}</td><td><span class="badge" style="background:${r.durum === "Göndericiye Aktarıldı" ? "var(--success)" : r.durum === "Bekliyor" ? "#6B6259" : "var(--amber)"}">${esc(r.durum)}</span></td>
       <td><button class="btn btn-sm btn-teal" onclick="openCodUpdate(${r.id},'${esc(r.durum)}','${esc(r.tahsil_yontemi)}')">🔄 Aşama</button></td></tr>`).join("") || '<tr><td colspan="7" class="muted">Kayıt yok.</td></tr>'}
@@ -1599,7 +1651,10 @@ async function saveCod(id) {
 // --- 7.11 HASAR, İADE & TAZMİNAT ---
 PAGES.claims = async (root) => {
   const d = await api("/api/claims");
+  if (!root.isConnected) return;
   root.innerHTML = `
+    ${pageBanner("🛡️ 2. DAĞITIM, TEK TIKLA İADE & TAZMİNAT", "Hasar, İade ve Tazminat Yönetimi", "Teslim edilemeyen paketler için 2. dağıtım planlayın, tek tıkla göndericiye iade kargosu oluşturun ve hasar taleplerini sonuçlandırın.", "illus_claims.png", `<button class="btn btn-sm btn-primary" onclick="openClaimCreate()">➕ Yeni Tazminat Talebi</button>`, "var(--danger)")}
+    <div class="kpi-grid">${kpi("Teslim Edilemeyen", d.undelivered.length, "2. dağıtım veya iade bekleyen", "var(--danger)", "icon_delayed.png")}${kpi("Toplam Tazminat Talebi", d.claims.length, "İncelenen & sonuçlanan", "var(--amber)", "icon_total.png")}${kpi("Onaylanan Tazminat", fmtTL(d.claims.reduce((a, c) => a + (Number(c.onaylanan_tutar) || 0), 0)), "Toplam onaylı tazminat", "var(--teal)", "icon_revenue.png")}</div>
     <div class="card mb12"><h3 class="mb12">📭 Teslim Edilemeyen Kargolar (${d.undelivered.length})</h3>
       <div class="tbl-wrap"><table><thead><tr><th>Takip</th><th>Alıcı</th><th>Gerekçe</th><th>İade</th><th>İşlem</th></tr></thead><tbody>
       ${d.undelivered.map((u) => `<tr><td><b>${esc(u.takip_no)}</b></td><td>${esc(u.alici_ad)} • ${esc(u.alici_il)}</td><td>${esc(u.teslim_edilememe_nedeni || "-")}</td><td>${esc(u.iade_takip_no || "-")}</td><td><div class="row gap"><button class="btn btn-sm btn-teal" onclick="secondDelivery(${u.id})">🔁 2. Dağıtım</button>${u.iade_takip_no ? "" : `<button class="btn btn-sm btn-amber" onclick="createReturn(${u.id})">↩️ İade Kargosu</button>`}</div></td></tr>`).join("") || '<tr><td colspan="5" class="muted">Teslim edilemeyen kargo yok.</td></tr>'}
@@ -1672,11 +1727,12 @@ PAGES.analytics = async (root) => {
   S.an = d;
   const p = d.performance;
   root.innerHTML = `
+    ${pageBanner("📈 YEREL AI GECİKME TAHMİNİ, SLA & KÂRLILIK", "Analiz, SLA Karnesi ve Net Kâr Merkezi", "Mesafe, aktarma sayısı ve geçmiş teslim sürelerine göre gecikme riski skorlaması, şube/kurye performans karnesi ve hat kârlılığı.", "illus_analytics.png", `<button class="btn btn-sm btn-amber" onclick="downloadFile('/api/reports/executive.pdf')">📄 Yönetici Özeti PDF</button>`)}
     <div class="row-between mb12"><div class="subtabs" style="margin:0">
       <button class="subtab active" onclick="anTab(this,'risk')">🎯 Gecikme Riski</button><button class="subtab" onclick="anTab(this,'sla')">🏆 SLA Karnesi</button>
       <button class="subtab" onclick="anTab(this,'fin')">💹 Net Kâr</button><button class="subtab" onclick="anTab(this,'kpi')">🕵️ KPI & Hareketsiz</button></div>
       <button class="btn btn-amber btn-sm" onclick="downloadFile('/api/reports/executive.pdf')">📄 Yönetici Özeti PDF</button></div>
-    <div class="kpi-grid">${kpi("60 Gün Zamanında", "%" + fmtNum(p.on_time_rate), p.delivered_count + " teslim", "var(--success)")}${kpi("Ort. Teslim", fmtNum(p.avg_delivery_hours) + " saat", "Hat hızı " + fmtNum(p.avg_speed_kmh) + " km/s", "var(--teal)")}${kpi("Yüksek Risk", p.risk_summary["Yüksek"], "Acil müdahale", "var(--danger)")}${kpi("Orta / Düşük", `${p.risk_summary["Orta"]} / ${p.risk_summary["Düşük"]}`, "Aktif takip")}</div>
+    <div class="kpi-grid">${kpi("60 Gün Zamanında", "%" + fmtNum(p.on_time_rate), p.delivered_count + " teslim", "var(--success)", "icon_delivered.png")}${kpi("Ort. Teslim", fmtNum(p.avg_delivery_hours) + " saat", "Hat hızı " + fmtNum(p.avg_speed_kmh) + " km/s", "var(--teal)", "icon_transit.png")}${kpi("Yüksek Risk", p.risk_summary["Yüksek"], "Acil müdahale önerilen", "var(--danger)", "icon_delayed.png")}${kpi("Orta / Düşük", `${p.risk_summary["Orta"]} / ${p.risk_summary["Düşük"]}`, "Aktif takip edilen kargolar", "#EA580C", "icon_total.png")}</div>
     <div id="an-body"></div>`;
   anRender("risk");
 };
@@ -1691,22 +1747,22 @@ function anRender(k) {
   if (k === "risk") {
     const p = d.performance;
     body.innerHTML = `<div class="grid-2 mb12"><div class="card"><h3 class="mb12">📈 60 Günlük Trend (Zamanında / Gecikmeli)</h3>${p.trend_60d.map((b) => `<div class="bar-row"><span>${esc(b.label)}</span><div class="bar-track" style="display:flex"><div class="bar-fill" style="width:${(b.on_time / Math.max(1, b.on_time + b.late)) * 100}%;background:var(--success);border-radius:0"></div><div class="bar-fill" style="width:${(b.late / Math.max(1, b.on_time + b.late)) * 100}%;background:var(--danger);border-radius:0"></div></div><b>${b.on_time}/${b.late}</b></div>`).join("")}</div>
-      <div class="card"><h3 class="mb12">🎯 Risk Dağılımı</h3>${barRows([["Düşük", p.risk_summary["Düşük"], "var(--success)"], ["Orta", p.risk_summary["Orta"], "var(--accent)"], ["Yüksek", p.risk_summary["Yüksek"], "var(--danger)"]])}</div></div>
+      <div class="card"><h3 class="mb12">🎯 Aktif Kargolar Risk Dağılımı</h3>${colChart([["Düşük Risk", p.risk_summary["Düşük"], "#16A34A"], ["Orta Risk", p.risk_summary["Orta"], "#EA580C"], ["Yüksek Risk", p.risk_summary["Yüksek"], "#E11D48"]])}</div></div>
       <div class="tbl-wrap"><table><thead><tr><th>Takip</th><th>Risk</th><th>Skor</th><th>Tahmini Gecikme</th><th>Güzergâh</th><th>Durum</th><th>Aktarma</th><th>Gerekçe</th></tr></thead><tbody>
       ${p.predictions.map((x) => `<tr class="${x.risk_seviyesi === "Yüksek" ? "row-delayed" : ""}"><td><a href="#" onclick="openTrackingFor('${esc(x.takip_no)}');return false"><b>${esc(x.takip_no)}</b></a></td><td><span class="badge" style="background:${x.risk_seviyesi === "Yüksek" ? "var(--danger)" : x.risk_seviyesi === "Orta" ? "var(--accent)" : "var(--success)"}">${esc(x.risk_seviyesi)}</span></td><td>${x.risk_puani}</td><td>${esc(x.tahmini_gecikme_metin)}</td><td>${esc(x.guzergah)}</td><td>${esc(x.durum)}</td><td>${x.kalan_aktarma}/${x.toplam_aktarma}</td><td class="sm">${esc(x.nedenler)}</td></tr>`).join("")}
       </tbody></table></div>`;
   } else if (k === "sla") {
     const sc = d.scorecards;
     const tbl = (rows, key) => `<div class="tbl-wrap mb12"><table><thead><tr><th>${key === "sube_adi" ? "Şube" : "Kurye"}</th><th>Not</th><th>Puan</th><th>SLA %</th><th>Ort. Saat</th><th>Teslim</th><th>Gecikmeli</th><th>İade %</th><th>Hasar %</th><th>İmzalı</th></tr></thead><tbody>${rows.map((r) => `<tr><td><b>${esc(r[key])}</b></td><td><span class="badge">${esc(r.karne_notu)}</span></td><td>${fmtNum(r.performans_puani)}</td><td>%${fmtNum(r.sla_yuzde)}</td><td>${fmtNum(r.ort_teslim_saat)}</td><td>${r.teslim_edilen}</td><td>${r.gecikmeli_teslim}</td><td>%${fmtNum(r.iade_orani)}</td><td>%${fmtNum(r.hasar_orani)}</td><td>${r.imzali_teslim}</td></tr>`).join("")}</tbody></table></div>`;
-    body.innerHTML = `<div class="kpi-grid">${kpi("Genel SLA", "%" + fmtNum(sc.summary.genel_sla), sc.summary.teslim_edilen + " teslim", "var(--success)")}${kpi("En İyi Şube", sc.summary.en_iyi_sube || "-", "Performans lideri", "var(--teal)")}${kpi("En İyi Kurye", sc.summary.en_iyi_kurye || "-", "Performans lideri", "var(--amber)")}${kpi("İmzalı Teslim", sc.summary.imzali_teslim_sayisi, "Dijital imza kanıtı")}</div>
+    body.innerHTML = `<div class="kpi-grid">${kpi("Genel SLA", "%" + fmtNum(sc.summary.genel_sla), sc.summary.teslim_edilen + " teslim", "var(--success)", "icon_delivered.png")}${kpi("En İyi Şube", sc.summary.en_iyi_sube || "-", "Performans lideri", "var(--teal)", "icon_transit.png")}${kpi("En İyi Kurye", sc.summary.en_iyi_kurye || "-", "Performans lideri", "var(--amber)", "icon_delivery.png")}${kpi("İmzalı Teslim", sc.summary.imzali_teslim_sayisi, "Dijital imza kanıtı", "#EA580C", "icon_total.png")}</div>
       <h3 class="mb6">🏢 Şube Karnesi</h3>${tbl(sc.branches, "sube_adi")}<h3 class="mb6">🛵 Kurye Karnesi</h3>${tbl(sc.couriers, "kurye_adi")}`;
   } else if (k === "fin") {
     const f = d.profitability;
-    body.innerHTML = `<div class="kpi-grid">${kpi("Brüt Gelir", fmtTL(f.brut_gelir), f.gonderi_sayisi + " gönderi")}${kpi("KDV", fmtTL(f.kdv_toplam), "%" + fmtNum(f.kdv_orani), "var(--muted)")}${kpi("Toplam Maliyet", fmtTL(f.toplam_maliyet), `Yakıt ${fmtTL(f.yakit_toplam)} • Dağıtım ${fmtTL(f.dagitim_toplam)}`, "var(--danger)")}${kpi("Net Kâr", fmtTL(f.net_kar), "Marj %" + fmtNum(f.kar_marji), "var(--success)")}</div>
+    body.innerHTML = `<div class="kpi-grid">${kpi("Brüt Gelir", fmtTL(f.brut_gelir), f.gonderi_sayisi + " gönderi", "#EA580C", "icon_revenue.png")}${kpi("KDV", fmtTL(f.kdv_toplam), "%" + fmtNum(f.kdv_orani), "var(--muted)", "icon_total.png")}${kpi("Toplam Maliyet", fmtTL(f.toplam_maliyet), `Yakıt ${fmtTL(f.yakit_toplam)} • Dağıtım ${fmtTL(f.dagitim_toplam)}`, "var(--danger)", "icon_delayed.png")}${kpi("Net Kâr", fmtTL(f.net_kar), "Marj %" + fmtNum(f.kar_marji), "var(--success)", "icon_revenue.png")}</div>
       <div class="card"><h3 class="mb12">🛣️ Hat Bazlı Kârlılık</h3>${barRows(f.routes.slice(0, 14).map((r) => [r.hat, Math.round(r.net_kar), r.net_kar >= 0 ? "var(--success)" : "var(--danger)"]))}</div>`;
   } else {
     const kp = d.kpi_eval;
-    body.innerHTML = `<div class="kpi-grid">${kpi("Hedefte", kp.hedefte_sayisi, "KPI hedefi tutturan", "var(--success)")}${kpi("Hedef Altı", kp.hedef_alti_sayisi, "İyileştirme gerekli", "var(--danger)")}${kpi("Hareketsiz Kargo", d.stale.length, "24 saat+ hareketsiz", "var(--amber)")}</div>
+    body.innerHTML = `<div class="kpi-grid">${kpi("Hedefte", kp.hedefte_sayisi, "KPI hedefi tutturan", "var(--success)", "icon_delivered.png")}${kpi("Hedef Altı", kp.hedef_alti_sayisi, "İyileştirme gerekli", "var(--danger)", "icon_delayed.png")}${kpi("Hareketsiz Kargo", d.stale.length, "24 saat+ hareketsiz", "var(--amber)", "icon_transit.png")}</div>
       <div class="tbl-wrap mb12"><table><thead><tr><th>Tip</th><th>Hedef</th><th>SLA Hedef / Gerçek</th><th>Durum</th><th>Ciro Hedef / Gerçek</th><th>%</th></tr></thead><tbody>${kp.rows.map((r) => `<tr><td>${esc(r.hedef_tipi)}</td><td><b>${esc(r.hedef_adi)}</b></td><td>%${fmtNum(r.hedef_sla)} / %${fmtNum(r.gercek_sla)}</td><td>${esc(r.sla_durum)}</td><td>${fmtTL(r.hedef_ciro)} / ${fmtTL(r.gercek_ciro)}</td><td>%${fmtNum(r.ciro_yuzde)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">KPI hedefi tanımlı değil (Admin Paneli → KPI).</td></tr>'}</tbody></table></div>
       <h3 class="mb6">🕵️ Hareketsiz Kargo Dedektörü</h3><div class="tbl-wrap"><table><thead><tr><th>Takip</th><th>Güzergâh</th><th>Konum</th><th>Son Hareket</th><th>Hareketsiz</th><th>Seviye</th></tr></thead><tbody>${d.stale.map((s) => `<tr class="${s.seviye === "Kritik" ? "row-delayed" : ""}"><td><b>${esc(s.takip_no)}</b></td><td>${esc(s.guzergah)}</td><td>${esc(s.mevcut_sube)}</td><td>${esc(s.son_hareket)}</td><td>${fmtNum(s.hareketsiz_saat)} saat</td><td>${esc(s.seviye)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">Hareketsiz kargo yok.</td></tr>'}</tbody></table></div>`;
   }
@@ -1722,7 +1778,8 @@ PAGES.calendar = async (root) => {
     (byDay[k] = byDay[k] || []).push(s);
   });
   const days = Object.keys(byDay).sort();
-  root.innerHTML = `<div class="grid-2">
+  root.innerHTML = `${pageBanner("📅 ETA PLANLAMA & ARAÇ BAKIM TAKVİMİ", "Lojistik Takvimi & Bakım Hatırlatmaları", "Günlük tahmini teslimat yoğunluğunu, sefer kalkışlarını ve yaklaşan araç muayene, trafik sigortası ve periyodik bakım tarihlerini takip edin.", "illus_calendar.png", "", "var(--amber)")}
+    <div class="grid-2">
     <div class="card"><h3 class="mb12">📅 Yaklaşan Teslimatlar (ETA)</h3><div style="max-height:560px;overflow:auto">${days.map((k) => `<div class="mb12"><b style="color:var(--accent)">${esc(k.split("-").reverse().join("."))}</b> <span class="muted sm">(${byDay[k].length} kargo)</span>${byDay[k].map((s) => `<div class="row-between card mt6" style="padding:8px"><div><b>${esc(s.takip_no)}</b> • ${esc(s.gonderici_il)} → ${esc(s.alici_il)}<div class="sm muted">${esc(s.durum)} • ${esc(s.delay_text)}</div></div><button class="btn btn-sm btn-primary" onclick="openTrackingFor('${esc(s.takip_no)}')">Aç</button></div>`).join("")}</div>`).join("") || '<div class="muted">Yaklaşan teslimat yok.</div>'}</div></div>
     <div><div class="card mb12"><h3 class="mb12">🔧 Araç Bakım / Muayene / Sigorta</h3>${d.vehicle_reminders.map((r) => `<div class="card mb6" style="padding:9px;border-color:${r.kalan_gun < 0 ? "var(--danger)" : r.kalan_gun <= 7 ? "var(--amber)" : "var(--border)"}"><b>${esc(r.plaka)}</b> • ${esc(r.tur)} <span class="sm muted">(${esc(r.arac_tipi)})</span><div class="sm">${esc(r.tarih_tr)} • ${r.kalan_gun < 0 ? Math.abs(r.kalan_gun) + " gün GECİKTİ" : r.kalan_gun + " gün kaldı"}</div></div>`).join("") || '<div class="muted">Yaklaşan hatırlatma yok.</div>'}</div>
     <div class="card"><h3 class="mb12">📋 Seferler</h3>${d.voyages.map((v) => `<div class="card mb6" style="padding:9px"><b>${esc(v.sefer_no)}</b> • ${esc(v.arac_plaka)} • ${esc(v.cikis_il)} → ${esc(v.hedef_il)}<div class="sm muted">${esc(v.durum)} • ${v.kargo_sayisi} paket</div></div>`).join("") || '<div class="muted">Sefer yok.</div>'}</div></div></div>`;
@@ -1732,7 +1789,8 @@ PAGES.calendar = async (root) => {
 PAGES.period_reports = async (root) => {
   const today = new Date().toISOString().slice(0, 10);
   const past = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-  root.innerHTML = `<div class="card mb12"><div class="form-grid-4">
+  root.innerHTML = `${pageBanner("📑 7 BÖLGE & TARİH ARALIĞI FİNANSAL RAPORLAMA", "Dönemsel ve Bölgesel Rapor Merkezi", "İstediğiniz tarih aralığı, 7 coğrafi bölge ve ödeme türüne göre ciro, KDV, maliyet, net kâr ve SLA raporlarını anında oluşturun.", "illus_analytics.png", `<button class="btn btn-sm btn-teal" onclick="downloadFile('/api/export/excel')">📗 Excel İndir</button><button class="btn btn-sm btn-amber" onclick="downloadFile('/api/reports/executive.pdf')">📄 Yönetici PDF</button>`)}
+    <div class="card mb12"><div class="form-grid-4">
       <div><label>Başlangıç</label><input id="pr-s" type="date" value="${past}"/></div><div><label>Bitiş</label><input id="pr-e" type="date" value="${today}"/></div>
       <div><label>Bölge</label><select id="pr-r"><option>Tüm Bölgeler</option>${opts(S.meta.regions)}</select></div>
       <div><label>Ödeme</label><select id="pr-p"><option>Tümü</option>${opts(S.meta.payment_types)}</select></div></div>
@@ -1742,16 +1800,20 @@ PAGES.period_reports = async (root) => {
 async function runPeriod() {
   const p = new URLSearchParams({ start_date: $("pr-s").value, end_date: $("pr-e").value, region: $("pr-r").value, payment: $("pr-p").value });
   const d = await api(`/api/reports/period?${p}`);
-  $("pr-out").innerHTML = `<div class="kpi-grid">${kpi("Gönderi", d.toplam_gonderi, d.teslim_edilen + " teslim")}${kpi("SLA", "%" + fmtNum(d.sla_yuzde), d.gecikmis_sayisi + " gecikmiş", "var(--success)")}${kpi("Brüt Ciro", fmtTL(d.brut_ciro), "KDV " + fmtTL(d.kdv_toplam), "var(--teal)")}${kpi("Net Kâr", fmtTL(d.net_kar), "Marj %" + fmtNum(d.kar_marji), "var(--amber)")}${kpi("İade / Hasar", "%" + fmtNum(d.iade_orani), d.hasar_sayisi + " hasar talebi", "var(--danger)")}</div>
-    <div class="grid-2"><div class="card"><h3 class="mb12">🗺️ Bölge Bazlı Ciro</h3>${barRows(d.regions.map((r) => [r.bolge, Math.round(r.ciro)]), "var(--teal)")}</div>
+  $("pr-out").innerHTML = `<div class="kpi-grid">${kpi("Gönderi", d.toplam_gonderi, d.teslim_edilen + " teslim", "#EA580C", "icon_total.png")}${kpi("SLA", "%" + fmtNum(d.sla_yuzde), d.gecikmis_sayisi + " gecikmiş", "var(--success)", "icon_delivered.png")}${kpi("Brüt Ciro", fmtTL(d.brut_ciro), "KDV " + fmtTL(d.kdv_toplam), "var(--teal)", "icon_revenue.png")}${kpi("Net Kâr", fmtTL(d.net_kar), "Marj %" + fmtNum(d.kar_marji), "var(--amber)", "icon_revenue.png")}${kpi("İade / Hasar", "%" + fmtNum(d.iade_orani), d.hasar_sayisi + " hasar talebi", "var(--danger)", "icon_delayed.png")}</div>
+    <div class="grid-2"><div class="card"><h3 class="mb12">🗺️ Bölge Bazlı Ciro (₺)</h3>${colChart(d.regions.map((r) => [r.bolge, Math.round(r.ciro)]))}</div>
     <div class="card"><h3 class="mb12">📆 Günlük Gönderi</h3><div style="max-height:360px;overflow:auto">${barRows(d.daily_trend.map((t) => [t.tarih, t.adet]))}</div></div></div>`;
 }
 
 // --- 7.15 ŞUBE & AKTARMA ---
 PAGES.branches = async (root) => {
   const d = await api("/api/branches");
+  if (!root.isConnected) return;
   S.brList = d.items;
-  root.innerHTML = `<div class="row-between mb12"><b class="muted">${d.items.length} şube / aktarma merkezi</b><button class="btn btn-primary" onclick="openBranchForm()">➕ Yeni Şube</button></div>
+  const hubs = d.items.filter((b) => b.tip === "Aktarma Merkezi").length;
+  root.innerHTML = `${pageBanner("🏢 81 İL ŞUBE & BÖLGESEL AKTARMA AĞI", "Şube ve Aktarma Merkezi Yönetimi", "Türkiye genelindeki şube ve aktarma merkezlerini şehir, ilçe, adres, telefon ve günlük araç çıkış saatleriyle yönetin.", "illus_branches.png", `<button class="btn btn-sm btn-primary" onclick="openBranchForm()">➕ Yeni Şube / Aktarma</button>`)}
+    <div class="kpi-grid">${kpi("Toplam Merkez", d.items.length, "Kayıtlı şube & aktarma", "#EA580C", "icon_total.png")}${kpi("Aktarma Merkezi", hubs, "Bölgesel ana dağıtım hub'ı", "var(--teal)", "icon_transit.png")}${kpi("Aktif Şube", d.items.filter((b) => b.aktif).length, "Hizmet veren birim", "var(--success)", "icon_delivered.png")}</div>
+    <div class="row-between mb12"><b class="muted">${d.items.length} şube / aktarma merkezi</b><button class="btn btn-primary" onclick="openBranchForm()">➕ Yeni Şube</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>Ad</th><th>Tip</th><th>İl / İlçe</th><th>Telefon</th><th>Çıkış Saatleri</th><th>Aktif</th><th>İşlem</th></tr></thead><tbody>
     ${d.items.map((b) => `<tr><td><b>${esc(b.sube_adi)}</b><div class="sm muted">${esc(b.adres)}</div></td><td>${esc(b.tip)}</td><td>${esc(b.il)} / ${esc(b.ilce)}</td><td>${esc(b.telefon)}</td><td>${esc(b.cikis_saatleri)}</td><td>${b.aktif ? "✔" : "✖"}</td><td><div class="row gap"><button class="btn btn-sm btn-ghost" onclick="openBranchForm(${b.id})">✏️</button><button class="btn btn-sm btn-danger" onclick="delBranch(${b.id})">🗑️</button></div></td></tr>`).join("")}</tbody></table></div>`;
 };
@@ -1789,8 +1851,13 @@ async function delBranch(id) {
 // --- 7.16 ARAÇ FİLOSU ---
 PAGES.fleet = async (root) => {
   const d = await api("/api/fleet");
+  if (!root.isConnected) return;
   S.flList = d.vehicles;
-  root.innerHTML = `<div class="row-between mb12"><b class="muted">${d.vehicles.length} araç • ${d.vehicles.filter((v) => v.durum === "Bakımda").length} bakımda • ${d.couriers.length} aktif kurye</b><button class="btn btn-primary" onclick="openVehicleForm()">➕ Yeni Araç</button></div>
+  const bkm = d.vehicles.filter((v) => v.durum === "Bakımda").length;
+  const sfr = d.vehicles.filter((v) => v.durum === "Seferde").length;
+  root.innerHTML = `${pageBanner("🚛 KAPASİTE KORUMALI ARAÇ FİLOSU & KURYE YÖNETİMİ", "Araç Filosu ve Kurye Yönetimi", "Plaka, araç tipi, maksimum ağırlık/desi kapasitesi, bakım durumu ve kurye atamalarını gerçek zamanlı doluluk göstergesiyle izleyin.", "illus_fleet.png", `<button class="btn btn-sm btn-primary" onclick="openVehicleForm()">➕ Yeni Araç</button>`, "var(--teal)")}
+    <div class="kpi-grid">${kpi("Toplam Araç", d.vehicles.length, `${sfr} seferde • ${d.vehicles.length - bkm - sfr} müsait`, "var(--teal)", "icon_transit.png")}${kpi("Bakımda", bkm, "Yükleme otomatik engelli", "var(--danger)", "icon_delayed.png")}${kpi("Aktif Kurye", d.couriers.length, "Saha dağıtım ekibi", "var(--success)", "icon_delivery.png")}</div>
+    <div class="row-between mb12"><b class="muted">${d.vehicles.length} araç • ${bkm} bakımda • ${d.couriers.length} aktif kurye</b><button class="btn btn-primary" onclick="openVehicleForm()">➕ Yeni Araç</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>Plaka</th><th>Tip</th><th>Şube</th><th>Durum</th><th>Kapasite</th><th>Doluluk</th><th>Kurye</th><th>Muayene / Sigorta / Bakım</th><th>İşlem</th></tr></thead><tbody>
     ${d.vehicles.map((v) => `<tr><td><b>${esc(v.plaka)}</b></td><td>${esc(v.arac_tipi)}</td><td>${esc(v.bagli_sube)}</td><td><span class="badge" style="background:${v.durum === "Bakımda" ? "var(--danger)" : v.durum === "Seferde" ? "var(--amber)" : "var(--success)"}">${esc(v.durum)}</span></td><td>${fmtNum(v.max_agirlik_kg, 0)} kg / ${fmtNum(v.max_desi, 0)} ds</td><td><div class="bar-track" style="width:90px"><div class="bar-fill" style="width:${Math.min(100, v.doluluk_yuzde)}%;background:${v.doluluk_yuzde > 85 ? "var(--danger)" : "var(--teal)"}"></div></div><span class="sm">%${fmtNum(v.doluluk_yuzde)} • ${v.aktif_kargo_sayisi} kargo</span></td><td>${esc(v.varsayilan_kurye || "-")}</td><td class="sm">${esc(v.muayene_tarihi || "-")} / ${esc(v.sigorta_bitis || "-")} / ${esc(v.sonraki_bakim_tarihi || "-")}</td>
       <td><div class="row gap"><button class="btn btn-sm btn-ghost" onclick="openVehicleForm(${v.id})">✏️</button><button class="btn btn-sm btn-teal" onclick="openMaint(${v.id})">🔧</button><button class="btn btn-sm btn-danger" onclick="delVehicle(${v.id})">🗑️</button></div></td></tr>`).join("")}</tbody></table></div>`;
@@ -1848,7 +1915,8 @@ PAGES.admin = async (root) => {
   const d = await api("/api/admin/overview");
   if (!root.isConnected) return;
   S.adm = d;
-  root.innerHTML = `<div class="subtabs">
+  root.innerHTML = `${pageBanner("⚙️ YETKİ, DENETİM, TARİFE & VERİTABANI KONTROLÜ", "Yönetici (Admin) Kontrol Paneli", "Kullanıcı/rol yönetimi, işlem denetim kayıtları, müşteri bildirimleri, fiyat tarifeleri, KPI hedefleri, demo verisi ve çöp kutusu.", "illus_admin.png", "", "var(--danger)")}
+    <div class="subtabs">
     ${[["users", "👥 Kullanıcılar"], ["audit", "📋 Denetim"], ["notifs", "📩 Bildirimler"], ["settings", "⚙️ Ayarlar & Tarifeler"], ["kpi", "🎯 KPI Hedefleri"], ["db", "💾 Veritabanı & Demo"], ["trash", "🗑️ Çöp Kutusu"]].map(([k, l], i) => `<button class="subtab${i === 0 ? " active" : ""}" onclick="admTab(this,'${k}')">${l}</button>`).join("")}
     </div><div id="adm-body"></div>`;
   admRender("users");

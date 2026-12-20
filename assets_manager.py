@@ -13,7 +13,6 @@ import os
 import sys
 from typing import Dict, Optional, Tuple
 
-import customtkinter as ctk
 from PIL import Image, ImageDraw
 
 from database import BASE_DIR, TURKEY_OUTLINE
@@ -24,6 +23,18 @@ ASSET_SPECS = {
     "hero_truck.png": "Ana sayfa karşılama kargo kamyonu illüstrasyonu (360x180, şeffaf PNG)",
     "illus_route.png": "Türkiye rota & aktarma ağı illüstrasyonu (260x130, şeffaf PNG)",
     "illus_package.png": "Güvenli teslimat & barkodlu koli illüstrasyonu (220x130, şeffaf PNG)",
+    "illus_tracking.png": "Kargo sorgulama & canlı konum pin illüstrasyonu (260x130)",
+    "illus_scanner.png": "Hızlı okut-geç barkod/QR tarayıcı illüstrasyonu (260x130)",
+    "illus_courier.png": "Kurye dijital imza & PIN teslimat illüstrasyonu (260x130)",
+    "illus_voyage.png": "Sefer & manifesto yükleme illüstrasyonu (260x130)",
+    "illus_corporate.png": "Kurumsal müşteri cari & indirim illüstrasyonu (260x130)",
+    "illus_cod.png": "Kapıda ödeme (COD) mutabakat illüstrasyonu (260x130)",
+    "illus_claims.png": "Hasar, iade & tazminat inceleme illüstrasyonu (260x130)",
+    "illus_analytics.png": "Analiz, SLA karnesi & kârlılık grafik illüstrasyonu (260x130)",
+    "illus_calendar.png": "Lojistik takvimi & araç bakım hatırlatma illüstrasyonu (260x130)",
+    "illus_fleet.png": "Araç filosu & yük kapasitesi illüstrasyonu (260x130)",
+    "illus_branches.png": "81 il şube & aktarma ağı illüstrasyonu (260x130)",
+    "illus_admin.png": "Admin kontrol, güvenlik & veritabanı illüstrasyonu (260x130)",
     "icon_total.png": "KPI Kart İkonu: Toplam Kargo (128x128)",
     "icon_transit.png": "KPI Kart İkonu: Yolda / Aktarmada (128x128)",
     "icon_delivery.png": "KPI Kart İkonu: Dağıtımda (128x128)",
@@ -303,6 +314,207 @@ def _gen_kpi_icon(path: str, kind: str) -> None:
     img.resize((128, 128), Image.LANCZOS).save(path, format="PNG")
 
 
+def _gen_page_illus(path: str, kind: str) -> None:
+    """Tüm alt sayfalar için 260x130 (2x supersampled) modern Bakır/Obsidyen/Teal lojistik illüstrasyonları."""
+    w, h = 520, 260
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(img)
+
+    copper = (234, 88, 12, 255)
+    copper_l = (251, 146, 60, 255)
+    teal = (13, 148, 136, 255)
+    teal_l = (45, 212, 191, 255)
+    amber = (245, 158, 11, 255)
+    green = (22, 163, 74, 255)
+    crimson = (225, 29, 72, 255)
+    cream = (250, 247, 242, 255)
+    muted = (168, 159, 150, 220)
+    card_bg = (36, 31, 28, 240)
+    panel = (48, 41, 36, 255)
+
+    border_col = {
+        "tracking": copper, "scanner": teal, "courier": green, "voyage": copper,
+        "corporate": amber, "cod": teal, "claims": crimson, "analytics": copper,
+        "calendar": amber, "fleet": teal, "branches": copper, "admin": crimson,
+    }.get(kind, copper)
+
+    dr.rounded_rectangle([12, 12, w - 12, h - 12], radius=30, fill=card_bg, outline=(*border_col[:3], 195), width=4)
+    # Hafif arka ızgara & radyal ışık
+    for gx in range(52, w - 40, 48):
+        dr.line([(gx, 24), (gx, h - 24)], fill=(255, 247, 237, 12), width=2)
+    for r in (110, 74, 42):
+        dr.ellipse([w - 150 - r, 130 - r, w - 150 + r, 130 + r], fill=(border_col[0], border_col[1], border_col[2], 18))
+
+    if kind == "tracking":
+        # Rota yayı + canlı konum pin + küçük koli
+        dr.line(_bezier_points((70, 190), (240, 45), (430, 155), 36), fill=copper, width=9)
+        dr.line(_bezier_points((70, 190), (160, 120), (255, 110), 20), fill=green, width=9)
+        dr.ellipse([54, 174, 86, 206], fill=green, outline=cream, width=4)
+        dr.ellipse([414, 139, 446, 171], fill=crimson, outline=cream, width=4)
+        # Konum pini (merkez)
+        px, py = 258, 108
+        dr.ellipse([px - 44, py - 44, px + 44, py + 44], fill=(234, 88, 12, 55))
+        dr.polygon([(px, py + 52), (px - 26, py + 6), (px + 26, py + 6)], fill=copper)
+        dr.ellipse([px - 30, py - 30, px + 30, py + 30], fill=copper, outline=cream, width=5)
+        dr.ellipse([px - 12, py - 12, px + 12, py + 12], fill=cream)
+        # Sağ üst takip kartı mini
+        dr.rounded_rectangle([326, 42, 476, 106], radius=14, fill=panel, outline=teal, width=3)
+        dr.rounded_rectangle([344, 58, 434, 70], radius=5, fill=teal_l)
+        dr.rounded_rectangle([344, 78, 456, 88], radius=4, fill=muted)
+
+    elif kind == "scanner":
+        # Barkod etiketi + kırmızı/turuncu lazer çizgisi + yeşil onay
+        dr.rounded_rectangle([62, 46, 306, 214], radius=18, fill=cream, outline=teal, width=4)
+        bx = 88
+        for bw in (10, 5, 14, 6, 8, 12, 5, 10, 14, 6, 9, 12, 6, 10):
+            dr.rectangle([bx, 74, bx + bw, 174], fill=(28, 25, 23, 255))
+            bx += bw + 6
+        # Lazer tarama hattı
+        dr.rounded_rectangle([42, 122, 326, 134], radius=6, fill=(234, 88, 12, 235))
+        dr.line([(42, 128), (326, 128)], fill=(254, 240, 138, 255), width=4)
+        # Sağda onay çemberi
+        sx, sy = 408, 130
+        dr.ellipse([sx - 56, sy - 56, sx + 56, sy + 56], fill=green, outline=cream, width=5)
+        dr.line([(sx - 24, sy + 2), (sx - 4, sy + 22), (sx + 28, sy - 20)], fill=cream, width=12, joint="curve")
+
+    elif kind == "courier":
+        # Dijital imza tableti + imza çizgisi + küçük koli + PIN rozeti
+        dr.rounded_rectangle([54, 40, 300, 220], radius=22, fill=panel, outline=green, width=4)
+        dr.rounded_rectangle([72, 62, 282, 174], radius=12, fill=cream)
+        sig_pts = _bezier_points((96, 142), (146, 82), (186, 138), 16) + _bezier_points((186, 138), (222, 166), (258, 96), 16)
+        dr.line(sig_pts, fill=(28, 25, 23, 255), width=6, joint="curve")
+        dr.rounded_rectangle([146, 188, 208, 204], radius=7, fill=green)
+        # Sağda koli + 4 haneli PIN rozeti
+        dr.rounded_rectangle([334, 114, 462, 212], radius=16, fill=copper, outline=copper_l, width=4)
+        dr.rectangle([386, 114, 410, 152], fill=(254, 243, 199, 235))
+        dr.rounded_rectangle([330, 44, 466, 98], radius=14, fill=teal, outline=cream, width=3)
+        for dx in (358, 384, 410, 436):
+            dr.ellipse([dx - 8, 63, dx + 8, 79], fill=cream)
+
+    elif kind == "voyage":
+        # Sefer tırı + manifesto panosu
+        dr.rounded_rectangle([48, 84, 238, 182], radius=16, fill=copper, outline=copper_l, width=4)
+        dr.polygon([(246, 108), (300, 108), (324, 144), (324, 182), (246, 182)], fill=(58, 52, 48, 255), outline=muted)
+        dr.polygon([(256, 118), (294, 118), (312, 144), (256, 144)], fill=(56, 189, 248, 235))
+        for cx in (96, 192, 286):
+            dr.ellipse([cx - 22, 164, cx + 22, 208], fill=(24, 21, 19, 255), outline=cream, width=4)
+            dr.ellipse([cx - 8, 178, cx + 8, 194], fill=copper)
+        # Manifesto belgesi
+        dr.rounded_rectangle([354, 44, 474, 216], radius=16, fill=cream, outline=amber, width=4)
+        dr.rounded_rectangle([386, 32, 442, 54], radius=8, fill=amber)
+        for ry in (76, 106, 136, 166):
+            dr.ellipse([372, ry, 386, ry + 14], fill=green if ry < 150 else copper)
+            dr.rounded_rectangle([396, ry + 2, 456, ry + 12], radius=4, fill=(68, 60, 54, 220))
+
+    elif kind == "corporate":
+        # Kurumsal bina + cari kartı + indirim rozeti
+        dr.rounded_rectangle([62, 52, 204, 216], radius=14, fill=panel, outline=amber, width=4)
+        for wy in (76, 112, 148):
+            for wx in (84, 122, 160):
+                dr.rounded_rectangle([wx, wy, wx + 24, wy + 22], radius=5, fill=amber if (wx + wy) % 2 == 0 else teal_l)
+        dr.rounded_rectangle([118, 182, 148, 216], radius=6, fill=copper)
+        # Cari ekstre kartı
+        dr.rounded_rectangle([238, 72, 464, 204], radius=18, fill=panel, outline=teal, width=4)
+        dr.rounded_rectangle([260, 96, 370, 112], radius=5, fill=cream)
+        dr.rounded_rectangle([260, 126, 434, 140], radius=5, fill=teal_l)
+        dr.rounded_rectangle([260, 156, 396, 170], radius=5, fill=muted)
+        # İndirim yıldız çemberi
+        dr.ellipse([392, 34, 476, 118], fill=copper, outline=cream, width=4)
+        dr.line([(418, 92), (450, 60)], fill=cream, width=8)
+        dr.ellipse([414, 58, 428, 72], fill=cream)
+        dr.ellipse([440, 82, 454, 96], fill=cream)
+
+    elif kind == "cod":
+        # Kredi kartı + nakit banknot + mutabakat kalkanı
+        dr.rounded_rectangle([54, 62, 276, 198], radius=20, fill=teal, outline=teal_l, width=4)
+        dr.rectangle([54, 94, 276, 120], fill=(24, 21, 19, 220))
+        dr.rounded_rectangle([78, 142, 134, 172], radius=8, fill=amber)
+        dr.rounded_rectangle([156, 152, 250, 166], radius=5, fill=cream)
+        # Sağda para + onay kalkanı
+        dr.rounded_rectangle([312, 128, 464, 206], radius=16, fill=green, outline=cream, width=4)
+        dr.ellipse([368, 146, 408, 186], fill=(255, 255, 255, 75), outline=cream, width=4)
+        dr.polygon([(388, 36), (448, 56), (442, 114), (388, 152), (334, 114), (328, 56)], fill=copper, outline=cream, width=4)
+        dr.line([(366, 94), (382, 110), (414, 74)], fill=cream, width=10, joint="curve")
+
+    elif kind == "claims":
+        # Hasarlı koli + büyüteç + iade döngüsü
+        dr.rounded_rectangle([66, 78, 224, 208], radius=18, fill=copper, outline=copper_l, width=4)
+        dr.line([(96, 108), (194, 178)], fill=crimson, width=10)
+        dr.line([(194, 108), (96, 178)], fill=crimson, width=10)
+        # Büyüteç
+        dr.ellipse([240, 52, 356, 168], fill=(56, 189, 248, 60), outline=cream, width=10)
+        dr.line([(342, 154), (386, 198)], fill=amber, width=16)
+        # Sağda güvenlik kalkanı
+        dr.polygon([(434, 52), (484, 72), (478, 142), (434, 196), (390, 142), (384, 72)], fill=teal, outline=cream, width=4)
+        dr.line([(414, 120), (430, 136), (456, 102)], fill=cream, width=9, joint="curve")
+
+    elif kind == "analytics":
+        # Çok renkli sütun grafiği + trend çizgisi + SLA halkası
+        bars = [(70, 150, copper), (126, 118, amber), (182, 92, teal), (238, 62, green), (294, 106, crimson)]
+        for bx, by, col in bars:
+            dr.rounded_rectangle([bx, by, bx + 38, 212], radius=8, fill=col)
+        dr.line([(89, 134), (145, 102), (201, 78), (257, 48), (313, 86)], fill=cream, width=6, joint="curve")
+        for px, py in [(89, 134), (145, 102), (201, 78), (257, 48)]:
+            dr.ellipse([px - 8, py - 8, px + 8, py + 8], fill=amber, outline=cream, width=3)
+        # SLA halka göstergesi
+        cx, cy = 418, 130
+        dr.ellipse([cx - 58, cy - 58, cx + 58, cy + 58], outline=panel, width=18)
+        dr.arc([cx - 58, cy - 58, cx + 58, cy + 58], start=-90, end=215, fill=green, width=18)
+        dr.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=copper)
+
+    elif kind == "calendar":
+        # Takvim + bakım saat/uyarı rozeti
+        dr.rounded_rectangle([62, 52, 294, 216], radius=18, fill=panel, outline=amber, width=4)
+        dr.rounded_rectangle([62, 52, 294, 98], radius=16, fill=copper)
+        for rx in (112, 244):
+            dr.rounded_rectangle([rx - 10, 34, rx + 10, 68], radius=8, fill=cream)
+        for gy in (118, 152, 184):
+            for gx in (88, 138, 188, 238):
+                col = green if (gx == 188 and gy == 152) else (crimson if (gx == 238 and gy == 118) else muted)
+                dr.rounded_rectangle([gx, gy, gx + 30, gy + 20], radius=6, fill=col)
+        # Saat rozeti
+        cx, cy = 406, 134
+        dr.ellipse([cx - 60, cy - 60, cx + 60, cy + 60], fill=panel, outline=teal, width=8)
+        dr.line([(cx, cy - 34), (cx, cy), (cx + 28, cy + 16)], fill=cream, width=10, joint="curve")
+        dr.ellipse([cx + 24, cy - 62, cx + 64, cy - 22], fill=amber, outline=cream, width=3)
+
+    elif kind == "fleet":
+        # İki araçlı filo + kapasite doluluk çubuğu
+        dr.rounded_rectangle([46, 98, 206, 178], radius=14, fill=teal, outline=teal_l, width=4)
+        dr.polygon([(212, 118), (254, 118), (274, 146), (274, 178), (212, 178)], fill=panel, outline=teal_l)
+        for cx in (88, 240):
+            dr.ellipse([cx - 20, 160, cx + 20, 200], fill=(24, 21, 19, 255), outline=cream, width=4)
+        # Kapasite göstergesi
+        dr.rounded_rectangle([308, 54, 474, 206], radius=18, fill=panel, outline=copper, width=4)
+        for idx, (pct, col) in enumerate([(0.82, green), (0.64, amber), (0.94, crimson)]):
+            yy = 82 + idx * 38
+            dr.rounded_rectangle([328, yy, 454, yy + 18], radius=8, fill=(28, 24, 21, 255))
+            dr.rounded_rectangle([328, yy, int(328 + 126 * pct), yy + 18], radius=8, fill=col)
+
+    elif kind == "branches":
+        # Merkez hub binası + 4 bağlı bölge düğümü
+        hub = (260, 130)
+        pts = [(94, 72), (108, 194), (424, 76), (414, 194)]
+        for pt in pts:
+            dr.line([hub, pt], fill=teal_l, width=6)
+            dr.ellipse([pt[0] - 24, pt[1] - 24, pt[0] + 24, pt[1] + 24], fill=panel, outline=amber, width=4)
+            dr.ellipse([pt[0] - 10, pt[1] - 10, pt[0] + 10, pt[1] + 10], fill=copper)
+        dr.ellipse([hub[0] - 58, hub[1] - 58, hub[0] + 58, hub[1] + 58], fill=copper, outline=cream, width=5)
+        dr.rounded_rectangle([hub[0] - 26, hub[1] - 24, hub[0] + 26, hub[1] + 26], radius=8, fill=cream)
+        dr.rectangle([hub[0] - 8, hub[1] + 4, hub[0] + 8, hub[1] + 26], fill=copper)
+
+    else:  # admin
+        # Güvenlik kalkanı + veritabanı silindiri + sistem göstergesi
+        dr.polygon([(148, 44), (224, 70), (214, 152), (148, 214), (82, 152), (72, 70)], fill=copper, outline=cream, width=5)
+        dr.line([(122, 128), (144, 150), (182, 102)], fill=cream, width=12, joint="curve")
+        # Veritabanı silindiri
+        for dy in (152, 114, 76):
+            dr.rounded_rectangle([278, dy, 456, dy + 42], radius=16, fill=panel, outline=teal_l, width=4)
+            dr.ellipse([424, dy + 14, 440, dy + 30], fill=green if dy < 140 else amber)
+
+    img.resize((260, 130), Image.LANCZOS).save(path, format="PNG")
+
+
 class AssetManager:
     """`assets/` klasöründeki görselleri yöneten ve CTkImage nesnelerini bellek içinde önbellekleyen sınıf."""
 
@@ -315,7 +527,7 @@ class AssetManager:
             else self.assets_dir
         )
         self._pil_cache: Dict[str, Image.Image] = {}
-        self._ctk_cache: Dict[Tuple[str, str, int, int], ctk.CTkImage] = {}
+        self._ctk_cache: Dict[Tuple[str, str, int, int], object] = {}
         self.ensure_assets()
 
     def _resolve_path(self, filename: str) -> str:
@@ -333,6 +545,18 @@ class AssetManager:
             "hero_truck.png": _gen_hero_truck,
             "illus_route.png": _gen_illus_route,
             "illus_package.png": _gen_illus_package,
+            "illus_tracking.png": lambda p: _gen_page_illus(p, "tracking"),
+            "illus_scanner.png": lambda p: _gen_page_illus(p, "scanner"),
+            "illus_courier.png": lambda p: _gen_page_illus(p, "courier"),
+            "illus_voyage.png": lambda p: _gen_page_illus(p, "voyage"),
+            "illus_corporate.png": lambda p: _gen_page_illus(p, "corporate"),
+            "illus_cod.png": lambda p: _gen_page_illus(p, "cod"),
+            "illus_claims.png": lambda p: _gen_page_illus(p, "claims"),
+            "illus_analytics.png": lambda p: _gen_page_illus(p, "analytics"),
+            "illus_calendar.png": lambda p: _gen_page_illus(p, "calendar"),
+            "illus_fleet.png": lambda p: _gen_page_illus(p, "fleet"),
+            "illus_branches.png": lambda p: _gen_page_illus(p, "branches"),
+            "illus_admin.png": lambda p: _gen_page_illus(p, "admin"),
             "icon_total.png": lambda p: _gen_kpi_icon(p, "total"),
             "icon_transit.png": lambda p: _gen_kpi_icon(p, "transit"),
             "icon_delivery.png": lambda p: _gen_kpi_icon(p, "delivery"),
@@ -376,7 +600,8 @@ class AssetManager:
                 self._pil_cache[filename] = im.convert("RGBA")
         return self._pil_cache[filename]
 
-    def get_image(self, filename: str, size: Tuple[int, int]) -> ctk.CTkImage:
+    def get_image(self, filename: str, size: Tuple[int, int]):
+        import customtkinter as ctk
         w, h = max(8, int(size[0])), max(8, int(size[1]))
         key = (filename, filename, w, h)
         if key not in self._ctk_cache:
@@ -384,7 +609,8 @@ class AssetManager:
             self._ctk_cache[key] = ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(w, h))
         return self._ctk_cache[key]
 
-    def get_themed_image(self, light_filename: str, dark_filename: str, size: Tuple[int, int]) -> ctk.CTkImage:
+    def get_themed_image(self, light_filename: str, dark_filename: str, size: Tuple[int, int]):
+        import customtkinter as ctk
         w, h = max(8, int(size[0])), max(8, int(size[1]))
         key = (light_filename, dark_filename, w, h)
         if key not in self._ctk_cache:
@@ -393,7 +619,7 @@ class AssetManager:
             self._ctk_cache[key] = ctk.CTkImage(light_image=im_l, dark_image=im_d, size=(w, h))
         return self._ctk_cache[key]
 
-    def get_banner(self, width: int = 1080, height: int = 165) -> ctk.CTkImage:
+    def get_banner(self, width: int = 1080, height: int = 165):
         # Boyutu 40px adımlarına yuvarlayarak yeniden boyutlandırmada önbellek isabetini artır
         rw = max(560, int(round(width / 40.0) * 40))
         rh = max(130, int(round(height / 10.0) * 10))

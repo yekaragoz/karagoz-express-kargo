@@ -217,6 +217,7 @@ def render_modern_dashboard(parent: Any, app: Any) -> None:
         ax2.grid(axis="y", linestyle="--", alpha=0.38, color=pal["chart_grid"])
 
         fig.tight_layout(pad=1.8)
+        fig.subplots_adjust(bottom=0.24)
         cv_tk = FigureCanvasTkAgg(fig, master=chart_holder)
         cv_tk.draw()
         cv_tk.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=(4, 10))
