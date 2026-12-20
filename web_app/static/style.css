@@ -1,5 +1,6 @@
 /* Karagöz Express Lojistik — Obsidyen & Bakır (Copper & Obsidian) Kurumsal PWA Teması */
 :root, [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #141210;
   --sidebar: #1C1917;
   --surface: #1F1B18;
@@ -22,6 +23,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #F5F1EB;
   --sidebar: #FFFDF9;
   --surface: #FFFDF9;
@@ -98,16 +100,23 @@ html, body {
 .btn-ghost { background: var(--card-alt); color: var(--text); border-color: var(--border); }
 .btn-ghost:hover { border-color: var(--accent); }
 .icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
   background: var(--card-alt); color: var(--text); border: 1px solid var(--border);
-  border-radius: 10px; width: 36px; height: 36px; cursor: pointer; font-size: 16px;
+  border-radius: 10px; width: 36px; height: 36px; cursor: pointer; font-size: 16px; line-height: 1; padding: 0;
 }
 .link-btn { background: none; border: none; color: var(--accent); font-weight: 700; font-size: 12px; cursor: pointer; font-family: inherit; }
+a { color: var(--accent); text-decoration: none; font-weight: 700; }
+a:hover { text-decoration: underline; }
+tr.row-delayed a { color: #FDBA74; }
+[data-theme="light"] tr.row-delayed a { color: #9F1239; }
 
 /* Formlar */
 label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 8px 0 4px; }
 .inline-chk { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--text); cursor: pointer; }
-input[type="text"], input[type="password"], input[type="email"], input[type="tel"], input[type="number"], input[type="date"], select, textarea {
-  width: 100%; padding: 9px 12px; border-radius: 10px;
+input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]),
+select,
+textarea {
+  width: 100%; min-width: 0; padding: 9px 12px; border-radius: 10px;
   border: 1px solid var(--border); background: var(--bg); color: var(--text);
   font-family: inherit; font-size: 13px; outline: none;
 }
@@ -183,34 +192,36 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .portal-foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 22px; }
 
 /* ANA KABUK */
-.shell { display: flex; min-height: 100vh; }
+.shell { display: flex; min-height: 100vh; min-height: 100dvh; }
 .sidebar {
-  width: 258px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+  width: 256px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; position: sticky; top: 0;
+  height: 100vh; height: 100dvh; overflow: hidden;
 }
-.sb-brand { display: flex; align-items: center; gap: 10px; padding: 16px 14px; border-bottom: 1px solid var(--border); }
-.sb-brand img { width: 40px; height: 40px; border-radius: 10px; border: 2px solid var(--accent); }
+.sb-brand { display: flex; align-items: center; gap: 10px; padding: 14px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.sb-brand img { width: 40px; height: 40px; border-radius: 10px; border: 2px solid var(--accent); flex-shrink: 0; }
 .sb-title { font-weight: 800; font-size: 14px; color: var(--accent); }
 .sb-sub { font-size: 11px; color: var(--muted); }
 .role-badge { display: inline-block; margin-top: 3px; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--accent); color: #fff; }
-.sb-nav { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+.sb-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
 .nav-item {
   display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
-  padding: 9px 11px; border-radius: 10px; border: none; background: transparent;
-  color: var(--text); font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  padding: 8px 11px; border-radius: 10px; border: none; background: transparent;
+  color: var(--text); font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; flex-shrink: 0;
 }
 .nav-item:hover { background: var(--card-alt); }
 .nav-item.active { background: var(--accent); color: #fff; }
-.sb-foot { padding: 12px; border-top: 1px solid var(--border); }
-.sb-dev { text-align: center; font-size: 10px; color: var(--muted); margin-top: 8px; }
+.sb-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); flex-shrink: 0; background: var(--sidebar); }
+.sb-dev { text-align: center; font-size: 10px; color: var(--muted); margin-top: 6px; }
 
 .main-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar {
-  height: 60px; background: var(--surface); border-bottom: 1px solid var(--border);
-  padding: 0 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 60px; background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 6px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
   position: sticky; top: 0; z-index: 20;
 }
-.page-ttl { font-size: 16px; }
+.topbar .btn, .topbar .notif-btn { white-space: nowrap; flex-shrink: 0; }
+.page-ttl { font-size: 16px; display: block; }
 .page-sub { font-size: 11px; color: var(--muted); }
 .notif-btn {
   background: var(--danger); color: #fff; border: none; border-radius: 999px;
@@ -257,9 +268,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 
 /* TABLOLAR */
 .tbl-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-th { text-align: left; padding: 10px 11px; background: var(--card-alt); color: var(--amber); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--border); white-space: nowrap; }
-td { padding: 9px 11px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; padding: 9px 8px; background: var(--card-alt); color: var(--amber); font-size: 10.5px; text-transform: uppercase; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 8px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.ops-actions { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ops-actions .btn-sm { padding: 5px 7px; font-size: 12px; }
 tr:hover td { background: rgba(234, 88, 12, 0.06); }
 tr.row-delayed td { background: var(--danger-bg); }
 tr.row-delivered td { background: var(--success-bg); }
@@ -294,12 +307,13 @@ tr.row-delivered td { background: var(--success-bg); }
 }
 
 /* MOBİL UYUM */
-.mobile-only { display: none; }
-.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 40; }
+.mobile-only { display: none !important; }
+.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 50; }
 .bottom-nav {
+  display: none;
   position: fixed; bottom: 0; left: 0; right: 0; height: 58px; z-index: 30;
   background: var(--surface); border-top: 1px solid var(--border);
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 .bnav-btn {
   background: none; border: none; color: var(--muted); font-size: 10px; font-weight: 700;
@@ -310,12 +324,14 @@ tr.row-delivered td { background: var(--success-bg); }
 
 @media (max-width: 960px) {
   .desktop-only { display: none !important; }
-  .mobile-only { display: inline-flex; }
-  .bottom-nav.mobile-only { display: grid; }
+  .mobile-only { display: inline-flex !important; }
+  .bottom-nav.mobile-only { display: grid !important; }
   .portal-grid, .grid-2, .form-grid-3, .form-grid-4 { grid-template-columns: 1fr; }
   .demo-btns { grid-template-columns: 1fr; }
-  .sidebar { position: fixed; left: -270px; top: 0; bottom: 0; z-index: 50; transition: left .2s; }
+  .sidebar { position: fixed; left: -275px; top: 0; bottom: 0; height: 100dvh; max-height: 100dvh; z-index: 60; transition: left .2s; }
   .sidebar.open { left: 0; }
+  .topbar { padding: 6px 10px; }
+  .page-ttl { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
   .page-root { padding: 14px 12px 74px; }
 }
 @media (max-width: 600px) {

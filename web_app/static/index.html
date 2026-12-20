@@ -10,7 +10,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="apple-touch-icon" href="/logo.png" />
-  <link rel="stylesheet" href="/static/style.css?v=1" />
+  <link rel="stylesheet" href="/static/style.css?v=2" />
 </head>
 <body>
   <!-- ====================================================================== -->
@@ -186,13 +186,7 @@
       <main id="page-root" class="page-root"></main>
     </div>
 
-    <nav class="bottom-nav mobile-only">
-      <button class="bnav-btn" data-page="dashboard" onclick="goPage('dashboard')"><span>📊</span>Panel</button>
-      <button class="bnav-btn" data-page="tracking" onclick="goPage('tracking')"><span>🧭</span>Takip</button>
-      <button class="bnav-btn" data-page="operations" onclick="goPage('operations')"><span>🚚</span>Liste</button>
-      <button class="bnav-btn" data-page="radar" onclick="goPage('radar')"><span>🛰️</span>Radar</button>
-      <button class="bnav-btn" onclick="openDrawer()"><span>☰</span>Tümü</button>
-    </nav>
+    <nav id="bottom-nav" class="bottom-nav mobile-only"></nav>
   </div>
 
   <!-- GENEL MODAL -->
@@ -207,6 +201,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=1"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

@@ -28,6 +28,8 @@ const S = {
   opRows: [],
   opPage: 1,
   opSmart: null,
+  navSeq: 0,
+  maps: {},
 };
 
 const NAV_CATALOG = [
@@ -157,6 +159,15 @@ function applyTheme(t) {
   const lbl = t === "dark" ? "☀️ Açık Tema" : "🌙 Koyu Tema";
   ["portal-theme-btn", "theme-toggle-btn"].forEach((id) => {
     if ($(id)) $(id).textContent = lbl;
+  });
+  rerenderVisibleMaps();
+}
+function rerenderVisibleMaps() {
+  Object.entries(S.maps || {}).forEach(([id, cfg]) => {
+    const el = $(id);
+    if (!el || !el.isConnected) return;
+    if (cfg.kind === "route") renderRouteMap(el, cfg.stops, cfg.durum);
+    else if (cfg.kind === "radar") renderRadarMap(el, cfg.points);
   });
 }
 function toggleTheme() {
@@ -410,9 +421,12 @@ function mapColors() {
 }
 
 async function renderRouteMap(container, stops, durum) {
-  if (!container) return;
+  if (!container || !container.isConnected) return;
+  if (container.id) S.maps[container.id] = { kind: "route", stops, durum };
   try {
     const paths = await loadGeo();
+    if (!container.isConnected) return;
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
     const c = mapColors();
     const nodes = [];
     (stops || []).forEach((st) => {
@@ -432,10 +446,14 @@ async function renderRouteMap(container, stops, durum) {
     });
     if (durum === "Teslim Edildi") cur = nodes.length - 1;
     const hl = {};
-    nodes.forEach((n, i) => (hl[n.il] = i === 0 ? "#14532D" : i === nodes.length - 1 ? "#7F1D1D" : "#5B3A1F"));
+    nodes.forEach((n, i) => {
+      if (i === 0) hl[n.il] = dark ? "#14532D" : "#BBF7D0";
+      else if (i === nodes.length - 1) hl[n.il] = dark ? "#7F1D1D" : "#FECDD3";
+      else hl[n.il] = dark ? "#5B3A1F" : "#FDE68A";
+    });
     let svg = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Rota haritası">`;
     paths.forEach((p) => {
-      svg += `<path d="${p.d}" fill="${hl[p.name] || c.land}" stroke="${c.border}" stroke-width="0.6"><title>${esc(p.plaka)} ${esc(p.name)} (${esc(p.bolge)})</title></path>`;
+      svg += `<path d="${p.d}" fill="${hl[p.name] || c.land}" stroke="${c.border}" stroke-width="0.65"><title>${esc(p.plaka)} ${esc(p.name)} (${esc(p.bolge)})</title></path>`;
     });
     for (let i = 0; i < nodes.length - 1; i++) {
       const a = nodes[i];
@@ -445,15 +463,30 @@ async function renderRouteMap(container, stops, durum) {
       const done = i < cur || durum === "Teslim Edildi";
       svg += `<path d="M${x1},${y1} Q${mx},${my} ${x2},${y2}" fill="none" stroke="${done ? "#16A34A" : "#EA580C"}" stroke-width="${done ? 4 : 3}" ${done ? "" : 'stroke-dasharray="9 6"'} stroke-linecap="round"/>`;
     }
+    const placed = [];
     nodes.forEach((n, i) => {
       const x = projX(n.lon), y = projY(n.lat);
       const isCur = i === cur && durum !== "Teslim Edildi";
-      const fill = isCur ? "#EA580C" : i === 0 ? "#16A34A" : i === nodes.length - 1 ? "#E11D48" : i < cur ? "#16A34A" : "#A89F96";
+      const fill = isCur ? "#EA580C" : i === 0 ? "#16A34A" : i === nodes.length - 1 ? "#E11D48" : i < cur ? "#16A34A" : "#78716C";
       if (isCur) svg += `<circle cx="${x}" cy="${y}" r="17" fill="#EA580C" opacity="0.28"><animate attributeName="r" values="12;22;12" dur="1.8s" repeatCount="indefinite"/></circle>`;
       svg += `<circle cx="${x}" cy="${y}" r="${isCur ? 8 : 6}" fill="${fill}" stroke="#fff" stroke-width="2"/>`;
       const lbl = isCur ? `● ${n.il} (Mevcut)` : i === 0 ? `${n.il} (Çıkış)` : i === nodes.length - 1 ? `${n.il} (Varış)` : n.il;
-      const ty = y + (i % 2 === 0 ? -14 : 22);
-      svg += `<text x="${x}" y="${ty}" text-anchor="middle" font-size="13" font-weight="700" fill="${c.text}" stroke="${c.labelBg}" stroke-width="3.5" paint-order="stroke">${esc(lbl)}</text>`;
+      const bw = Math.max(58, lbl.length * 7.6 + 14);
+      const bh = 22;
+      let lx = Math.max(bw / 2 + 6, Math.min(MAP_W - bw / 2 - 6, x));
+      let ly = y + (i % 2 === 0 ? -24 : 26);
+      for (let tries = 0; tries < 6; tries++) {
+        const clash = placed.some((b) => Math.abs(lx - b.x) < (bw + b.w) / 2 + 4 && Math.abs(ly - b.y) < bh + 4);
+        if (!clash) break;
+        ly += tries % 2 === 0 ? 26 : -52;
+        if (ly < 16) ly = y + 30 + tries * 14;
+        if (ly > MAP_H - 16) ly = y - 28 - tries * 14;
+      }
+      placed.push({ x: lx, y: ly, w: bw, h: bh });
+      const rx = (lx - bw / 2).toFixed(1), ry = (ly - bh / 2).toFixed(1);
+      const pillBorder = isCur ? "#EA580C" : c.border;
+      svg += `<rect x="${rx}" y="${ry}" width="${bw.toFixed(1)}" height="${bh}" rx="6" fill="${c.labelBg}" fill-opacity="0.94" stroke="${pillBorder}" stroke-width="${isCur ? 1.8 : 1}"/>`;
+      svg += `<text x="${lx.toFixed(1)}" y="${(ly + 4.5).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="${c.text}">${esc(lbl)}</text>`;
     });
     svg += `</svg>`;
     container.innerHTML =
@@ -465,7 +498,10 @@ async function renderRouteMap(container, stops, durum) {
 }
 
 async function renderRadarMap(container, points) {
+  if (!container || !container.isConnected) return;
+  if (container.id) S.maps[container.id] = { kind: "radar", points };
   const paths = await loadGeo();
+  if (!container.isConnected) return;
   const c = mapColors();
   const counts = {};
   points.forEach((p) => (counts[p.mevcut_il] = (counts[p.mevcut_il] || 0) + 1));
@@ -626,11 +662,31 @@ function enterShell() {
   $("sb-nav").innerHTML = NAV_CATALOG.filter(([k]) => S.allowed.includes(k))
     .map(([k, ic, lbl]) => `<button class="nav-item" data-page="${k}" onclick="goPage('${k}')"><span>${ic}</span>${esc(lbl)}</button>`)
     .join("");
-  document.querySelectorAll(".bottom-nav .bnav-btn[data-page]").forEach((b) => {
-    b.classList.toggle("hidden", !S.allowed.includes(b.dataset.page));
-  });
+  renderBottomNav();
   goPage(S.user.rol === "Kurye" ? "courier_panel" : "dashboard");
   refreshNotifCount();
+}
+
+function renderBottomNav() {
+  const nav = $("bottom-nav");
+  if (!nav) return;
+  const items =
+    S.user.rol === "Kurye"
+      ? [
+          ["courier_panel", "🛵", "Zimmet"],
+          ["cod", "💵", "COD"],
+          ["tracking", "🧭", "Takip"],
+        ]
+      : [
+          ["dashboard", "📊", "Panel"],
+          ["tracking", "🧭", "Takip"],
+          ["operations", "🚚", "Liste"],
+          ["radar", "🛰️", "Radar"],
+        ];
+  nav.style.gridTemplateColumns = `repeat(${items.length + 1}, 1fr)`;
+  nav.innerHTML =
+    items.map(([p, ic, lbl]) => `<button class="bnav-btn" data-page="${p}" onclick="goPage('${p}')"><span>${ic}</span>${esc(lbl)}</button>`).join("") +
+    `<button class="bnav-btn" onclick="openDrawer()"><span>☰</span>Tümü</button>`;
 }
 
 function openDrawer() {
@@ -647,6 +703,7 @@ function goPage(page) {
     toast("⚠ Bu ekrana erişim yetkiniz bulunmamaktadır.");
     return;
   }
+  const seq = ++S.navSeq;
   S.page = page;
   closeDrawer();
   const meta = NAV_CATALOG.find((x) => x[0] === page);
@@ -654,11 +711,16 @@ function goPage(page) {
   $("page-sub").textContent = meta ? meta[3] : "";
   document.querySelectorAll(".nav-item, .bnav-btn").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   const root = $("page-root");
-  root.innerHTML = `<div class="muted" style="padding:40px;text-align:center">⏳ Yükleniyor...</div>`;
+  const slot = document.createElement("div");
+  slot.className = "page-slot";
+  slot.innerHTML = `<div class="muted" style="padding:40px;text-align:center">⏳ Yükleniyor...</div>`;
+  root.replaceChildren(slot);
   const fn = PAGES[page];
   if (fn) {
-    Promise.resolve(fn(root)).catch((e) => {
-      root.innerHTML = `<div class="card"><div class="err-msg">⚠ ${esc(e.message)}</div></div>`;
+    Promise.resolve(fn(slot, () => S.navSeq !== seq || !slot.isConnected)).catch((e) => {
+      if (S.navSeq === seq && slot.isConnected) {
+        slot.innerHTML = `<div class="card"><div class="err-msg">⚠ ${esc(e.message)}</div></div>`;
+      }
     });
   }
   window.scrollTo(0, 0);
@@ -771,6 +833,7 @@ const PAGES = {};
 // --- 7.1 ANA PANEL ---
 PAGES.dashboard = async (root) => {
   const d = await api("/api/dashboard");
+  if (!root.isConnected) return;
   const st = S.meta ? S.meta.statuses : Object.keys(d.status_counts);
   const colors = S.meta ? S.meta.status_colors : {};
   root.innerHTML = `
@@ -938,6 +1001,7 @@ async function simulateStep(id, tn) {
 // --- 7.3 CANLI FİLO RADARI ---
 PAGES.radar = async (root) => {
   const d = await api("/api/radar");
+  if (!root.isConnected) return;
   const top = Object.entries(d.city_counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
   root.innerHTML = `
     <div class="kpi-grid">${kpi("Aktif Kargo", d.active_count, "Haritada izlenen")}${kpi("Gecikmiş", d.delayed_count, "Kırmızı işaretli", "var(--danger)")}${kpi("Aktif İl", d.active_cities, "81 il içinden", "var(--teal)")}</div>
@@ -1006,11 +1070,11 @@ function renderOpsPage() {
         <td><b>${esc(s.takip_no)}</b></td><td>${statusBadge(s)}</td><td>${esc(s.delay_text)}</td>
         <td>${esc(s.gonderici_il)} → ${esc(s.alici_il)}</td><td>${esc(s.mevcut_sube)}</td>
         <td>${esc(s.arac_plaka || "-")}<div class="sm muted">${esc(s.kurye_adi || "-")}</div></td><td>${esc(s.eta_tr)}</td><td>${esc(s.ucret_tr)}</td>
-        <td><div class="row gap">
-          <button class="btn btn-sm btn-primary" onclick="openTrackingFor('${esc(s.takip_no)}')">🧭</button>
-          <button class="btn btn-sm btn-ghost" onclick="openOpModal(${s.id})">✏️</button>
-          <button class="btn btn-sm btn-amber" onclick="downloadFile('/api/shipments/${s.id}/label.pdf')">🖨️</button>
-          ${isAdmin() ? `<button class="btn btn-sm btn-danger" onclick="deleteShipment(${s.id},'${esc(s.takip_no)}')">🗑️</button>` : ""}
+        <td><div class="ops-actions">
+          <button class="btn btn-sm btn-primary" title="Rota & Takip" onclick="openTrackingFor('${esc(s.takip_no)}')">🧭</button>
+          <button class="btn btn-sm btn-ghost" title="Operasyon Güncelle" onclick="openOpModal(${s.id})">✏️</button>
+          <button class="btn btn-sm btn-amber" title="PDF Etiket" onclick="downloadFile('/api/shipments/${s.id}/label.pdf')">🖨️</button>
+          ${isAdmin() ? `<button class="btn btn-sm btn-danger" title="Çöp Kutusuna Taşı" onclick="deleteShipment(${s.id},'${esc(s.takip_no)}')">🗑️</button>` : ""}
         </div></td></tr>`
       )
       .join("") || `<tr><td colspan="10" class="muted">Kayıt bulunamadı.</td></tr>`;
@@ -1215,7 +1279,7 @@ PAGES.quick_scan = async (root) => {
         <div><label>Şube / Aktarma</label><select id="qs-sb">${opts(br.items.map((b) => b.sube_adi))}</select></div>
       </div>
       <label>Takip No (barkod okuyucu Enter gönderir)</label>
-      <input id="qs-in" class="track-input" placeholder="Okutun veya yazıp Enter'a basın..." onkeydown="if(event.key==='Enter'){event.preventDefault();qsScan()}"/>
+      <input id="qs-in" class="track-input" placeholder="Barkod okutun veya takip no yazıp Enter'a basın" onkeydown="if(event.key==='Enter'){event.preventDefault();qsScan()}"/>
       <div class="muted sm mt6">Her okutmada kargo anında güncellenir, hareket geçmişine eklenir ve müşteri SMS/e-posta taslağı oluşturulur.</div>
     </div>
     <div class="card"><div class="row-between mb6"><h3>📋 Okutma Kaydı</h3><b id="qs-cnt" class="muted">0 başarılı</b></div><div id="qs-log"></div></div>`;
@@ -1245,7 +1309,7 @@ PAGES.courier_panel = async (root) => {
       <div class="row gap wrap"><label class="inline-chk"><input id="cp-all" type="checkbox" onchange="loadCourier()"/> Teslim edilenleri de göster</label>
       <button id="cp-smart" class="btn btn-sm btn-teal" onclick="S.cpSmart=!S.cpSmart;loadCourier()">🧠 Akıllı Dağıtım Sırası</button></div></div>
       <div id="cp-info" class="sm mt6" style="color:var(--teal)"></div></div>
-    <div class="grid-2"><div id="cp-list"></div><div id="cp-detail" class="card"><div class="muted">Soldan bir kargo seçiniz.</div></div></div>`;
+    <div class="grid-2"><div id="cp-list"></div><div id="cp-detail" class="card"><div class="muted">Detay ve teslimat onayı için listeden bir kargo seçiniz.</div></div></div>`;
   await loadCourier();
 };
 async function loadCourier() {
@@ -1604,6 +1668,7 @@ async function saveClaimUpdate(id) {
 // --- 7.12 ANALİZ, SLA & KÂR ---
 PAGES.analytics = async (root) => {
   const d = await api("/api/analytics/overview");
+  if (!root.isConnected) return;
   S.an = d;
   const p = d.performance;
   root.innerHTML = `
@@ -1650,6 +1715,7 @@ function anRender(k) {
 // --- 7.13 LOJİSTİK TAKVİMİ ---
 PAGES.calendar = async (root) => {
   const d = await api("/api/calendar");
+  if (!root.isConnected) return;
   const byDay = {};
   d.upcoming_etas.forEach((s) => {
     const k = (s.tahmini_teslimat || "").slice(0, 10);
@@ -1780,6 +1846,7 @@ async function delVehicle(id) {
 // --- 7.17 ADMİN PANELİ ---
 PAGES.admin = async (root) => {
   const d = await api("/api/admin/overview");
+  if (!root.isConnected) return;
   S.adm = d;
   root.innerHTML = `<div class="subtabs">
     ${[["users", "👥 Kullanıcılar"], ["audit", "📋 Denetim"], ["notifs", "📩 Bildirimler"], ["settings", "⚙️ Ayarlar & Tarifeler"], ["kpi", "🎯 KPI Hedefleri"], ["db", "💾 Veritabanı & Demo"], ["trash", "🗑️ Çöp Kutusu"]].map(([k, l], i) => `<button class="subtab${i === 0 ? " active" : ""}" onclick="admTab(this,'${k}')">${l}</button>`).join("")}
@@ -1933,6 +2000,12 @@ async function restoreSession() {
 }
 
 (function boot() {
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if ($("modal-wrap") && !$("modal-wrap").classList.contains("hidden")) closeModal();
+      else closeDrawer();
+    }
+  });
   applyTheme(localStorage.getItem(LS_THEME) || "dark");
   renderPublicRecentChips();
   // 0ms: Son sorgulanan kargonun önbellekteki durumu anında gösterilir, arka planda doğrulanır (SWR)

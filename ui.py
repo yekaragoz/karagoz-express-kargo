@@ -624,7 +624,31 @@ class CargoApp(ctk.CTk):
         if self.current_user.get("bagli_sube"):
             ctk.CTkLabel(uc, text=self.current_user["bagli_sube"][:28], font=ctk.CTkFont(size=10), text_color=pal["text_muted"], anchor="w").pack(fill="x", padx=12, pady=(0, 8))
 
-        # Rol bazlı menü öğeleri (kaydırılabilir menü konteyneri)
+        # Alt sabit çubuğu ÖNCE pack et ki kısa ekranlarda veya DPI ölçeklemede 'Güvenli Çıkış' asla kesilmesin!
+        bot = ctk.CTkFrame(sidebar, fg_color="transparent")
+        bot.pack(side="bottom", fill="x", padx=12, pady=(6, 10))
+        if role in (ROLE_ADMIN, ROLE_STAFF):
+            ctk.CTkLabel(bot, text="DIŞA AKTARIM", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["text_muted"], anchor="w").pack(fill="x", padx=2, pady=(0, 4))
+            exp_row = ctk.CTkFrame(bot, fg_color="transparent")
+            exp_row.pack(fill="x", pady=(0, 8))
+            exp_row.columnconfigure(0, weight=1, uniform="expb")
+            exp_row.columnconfigure(1, weight=1, uniform="expb")
+            ctk.CTkButton(exp_row, text="📗 Excel", height=32, corner_radius=9, fg_color="#0F766E", hover_color="#115E59",
+                          font=ctk.CTkFont(size=11, weight="bold"), command=self._export_excel_dialog).grid(row=0, column=0, sticky="ew", padx=(0, 3))
+            ctk.CTkButton(exp_row, text="📄 CSV", height=32, corner_radius=9, fg_color="#B45309", hover_color="#92400E",
+                          font=ctk.CTkFont(size=11, weight="bold"), command=self._export_csv_dialog).grid(row=0, column=1, sticky="ew", padx=(3, 0))
+
+        ctk.CTkLabel(bot, text="GÖRÜNÜM TEMASI", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["text_muted"], anchor="w").pack(fill="x", padx=2, pady=(0, 4))
+        sw = ctk.CTkSegmentedButton(bot, values=["Koyu", "Açık"], command=self._on_main_theme_change)
+        sw.set("Koyu" if ctk.get_appearance_mode() == "Dark" else "Açık")
+        sw.pack(fill="x", pady=(0, 8))
+
+        ctk.CTkButton(bot, text="🚪  Güvenli Çıkış", height=34, corner_radius=9, fg_color="transparent", border_width=1,
+                      border_color=pal["danger"], text_color=pal["danger"], hover_color=pal["danger_bg"],
+                      font=ctk.CTkFont(size=12, weight="bold"), command=self._logout).pack(fill="x")
+        ctk.CTkLabel(bot, text="F2 Yeni • F3 Takip • Ctrl+K • F11 Tam Ekran", font=ctk.CTkFont(size=9), text_color=pal["text_muted"]).pack(pady=(5, 0))
+
+        # Rol bazlı menü öğeleri (kaydırılabilir menü konteyneri — alt çubuktan kalan alanın tamamını alır)
         nav_catalog = [
             ("dashboard", "📊   Ana Panel"),
             ("radar", "🛰️   Canlı Filo Radarı"),
@@ -646,33 +670,15 @@ class CargoApp(ctk.CTk):
         ]
         allowed = ROLE_ALLOWED_VIEWS.get(role, ["tracking"])
         nav_scroll = ctk.CTkScrollableFrame(sidebar, fg_color="transparent")
-        nav_scroll.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        nav_scroll.pack(fill="both", expand=True, padx=6, pady=(0, 4))
         self.nav_buttons: Dict[str, ctk.CTkButton] = {}
         for key, lbl in nav_catalog:
             if key not in allowed:
                 continue
-            b = ctk.CTkButton(nav_scroll, text=lbl, anchor="w", height=35, corner_radius=9, font=ctk.CTkFont(size=12, weight="bold"),
+            b = ctk.CTkButton(nav_scroll, text=lbl, anchor="w", height=34, corner_radius=9, font=ctk.CTkFont(size=12, weight="bold"),
                               fg_color="transparent", text_color=pal["text"], hover_color=pal["card_alt"], command=lambda k=key: self.navigate(k))
             b.pack(fill="x", padx=6, pady=2)
             self.nav_buttons[key] = b
-
-        bot = ctk.CTkFrame(sidebar, fg_color="transparent")
-        bot.pack(side="bottom", fill="x", padx=14, pady=14)
-        if role in (ROLE_ADMIN, ROLE_STAFF):
-            ctk.CTkLabel(bot, text="DIŞA AKTARIM", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["text_muted"], anchor="w").pack(fill="x", padx=4, pady=(0, 5))
-            ctk.CTkButton(bot, text="📗  Excel Aktar (.xlsx)", height=34, corner_radius=9, fg_color="#0F766E", hover_color="#115E59",
-                          font=ctk.CTkFont(size=12, weight="bold"), command=self._export_excel_dialog).pack(fill="x", pady=(0, 5))
-            ctk.CTkButton(bot, text="📄  CSV Aktar (.csv)", height=34, corner_radius=9, fg_color="#B45309", hover_color="#92400E",
-                          font=ctk.CTkFont(size=12, weight="bold"), command=self._export_csv_dialog).pack(fill="x", pady=(0, 12))
-
-        ctk.CTkLabel(bot, text="GÖRÜNÜM TEMASI", font=ctk.CTkFont(size=10, weight="bold"), text_color=pal["text_muted"], anchor="w").pack(fill="x", padx=4, pady=(0, 5))
-        sw = ctk.CTkSegmentedButton(bot, values=["Koyu", "Açık"], command=self._on_main_theme_change)
-        sw.set("Koyu" if ctk.get_appearance_mode() == "Dark" else "Açık")
-        sw.pack(fill="x", pady=(0, 10))
-
-        ctk.CTkButton(bot, text="🚪  Güvenli Çıkış", height=34, corner_radius=9, fg_color="transparent", border_width=1,
-                      border_color=pal["border"], text_color=pal["danger"], hover_color=pal["danger_bg"], command=self._logout).pack(fill="x")
-        ctk.CTkLabel(bot, text="F2 Yeni • F3 Takip • Ctrl+K Komut • F11 Tam Ekran", font=ctk.CTkFont(size=9), text_color=pal["text_muted"]).pack(pady=(6, 0))
 
         right = ctk.CTkFrame(self.root_container, fg_color=pal["bg"], corner_radius=0)
         right.pack(side="right", fill="both", expand=True)
