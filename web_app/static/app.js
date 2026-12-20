@@ -41,7 +41,7 @@ const NAV_CATALOG = [
   ["radar", "🛰️", "Canlı Filo Radarı", "Gerçek 81 il sınırlı GeoJSON haritada tüm aktif kargo ve araçların anlık takibi"],
   ["operations", "🚚", "Operasyon & Liste", "Filtreli liste, akıllı arama ve operasyon güncelleme"],
   ["new_shipment", "📦", "Yeni Kargo Oluştur", "Haversine mesafe, otomatik takip no ve canlı tarife"],
-  ["quick_scan", "⚡", "Hızlı Okut-Geç", "Seri barkod kabul / sevkiyat istasyonu"],
+  ["quick_scan", "⚡", "Hızlı Okut-Geç", "Seri Barkod/QR kabul-sevkiyat, tek tuşla toplu şube/araç güncelleme ve sesli onay"],
   ["voyages", "📋", "Sefer & Manifesto", "Toplu araç yükleme ve PDF manifesto"],
   ["corporate", "🏛️", "Kurumsal Cari", "İndirimli tarife, tahsilat ve hesap ekstresi"],
   ["cod", "💵", "Kapıda Ödeme (COD)", "Kuryede → Şubede → Göndericiye mutabakat"],
@@ -93,6 +93,7 @@ function openModal(title, html) {
   $("modal-wrap").classList.remove("hidden");
 }
 function closeModal() {
+  if (typeof stopCameraQr === "function") stopCameraQr();
   $("modal-wrap").classList.add("hidden");
   $("modal-body").innerHTML = "";
 }
@@ -1606,40 +1607,323 @@ async function nsSave() {
   }
 }
 
-// --- 7.6 HIZLI OKUT-GEÇ ---
-PAGES.quick_scan = async (root) => {
-  const br = await api("/api/branches");
-  if (!root.isConnected) return;
-  root.innerHTML = `
-    ${pageBanner("⚡ SERİ BARKOD & QR KABUL İSTASYONU", "Şube Hızlı Okut-Geç İstasyonu", "Barkod okuyucuyla art arda kargo okutun; durum, şube konumu, hareket geçmişi ve alıcı bildirimi milisaniyeler içinde işlensin.", "illus_scanner.png", "", "var(--teal)")}
-    <div class="card mb12"><h3 class="mb12">⚡ Seri Barkod Kabul & Sevkiyat İstasyonu</h3>
-      <div class="form-grid-3">
-        <div><label>Toplu Durum</label><select id="qs-st">${opts(S.meta.statuses, "Aktarma Merkezinde")}</select></div>
-        <div><label>İl</label><select id="qs-il">${opts(S.meta.cities_sorted, "Ankara")}</select></div>
-        <div><label>Şube / Aktarma</label><select id="qs-sb">${opts(br.items.map((b) => b.sube_adi))}</select></div>
-      </div>
-      <label>Takip No (barkod okuyucu Enter gönderir)</label>
-      <input id="qs-in" class="track-input" placeholder="Barkod okutun veya takip no yazıp Enter'a basın" onkeydown="if(event.key==='Enter'){event.preventDefault();qsScan()}"/>
-      <div class="muted sm mt6">Her okutmada kargo anında güncellenir, hareket geçmişine eklenir ve müşteri SMS/e-posta taslağı oluşturulur.</div>
-    </div>
-    <div class="card"><div class="row-between mb6"><h3>📋 Okutma Kaydı</h3><b id="qs-cnt" class="muted">0 başarılı</b></div><div id="qs-log"></div></div>`;
-  S.qsOk = 0;
-  $("qs-in").focus();
-};
-async function qsScan() {
-  const tn = $("qs-in").value.trim().toUpperCase();
-  if (!tn) return;
-  $("qs-in").value = "";
-  const log = $("qs-log");
+// --- 7.6 HIZLI OKUT-GEÇ (Masaüstü ops_tools_ui.py ile birebir tasarım) ---
+function playScanBeep(ok = true) {
+  const sw = $("qs-sound");
+  if (sw && !sw.checked) return;
   try {
-    const r = await api("/api/quick-scan", { method: "POST", body: { tracking_no: tn, durum: $("qs-st").value, mevcut_il: $("qs-il").value, mevcut_sube: $("qs-sb").value } });
-    S.qsOk++;
-    $("qs-cnt").textContent = `${S.qsOk} başarılı`;
-    log.insertAdjacentHTML("afterbegin", `<div class="card mb6" style="padding:9px;background:var(--success-bg)">✔ <b>${esc(tn)}</b> → ${esc(r.shipment.durum)} • ${esc(r.shipment.mevcut_sube)} <span class="muted sm">${new Date().toLocaleTimeString("tr-TR")}</span></div>`);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!S._audioCtx) S._audioCtx = new AC();
+    const ctx = S._audioCtx;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const tone = (freq, start, dur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = ok ? "sine" : "sawtooth";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime + start);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + start);
+      osc.stop(ctx.currentTime + start + dur + 0.01);
+    };
+    if (ok) {
+      tone(980, 0, 0.065);
+      tone(1320, 0.075, 0.085);
+    } else {
+      tone(320, 0, 0.18);
+    }
+  } catch (_e) {}
+}
+
+PAGES.quick_scan = async (root) => {
+  $("page-title").textContent = "Şube Hızlı Okut-Geç İstasyonu";
+  const [br, fl, sh] = await Promise.all([api("/api/branches"), api("/api/fleet"), api("/api/shipments")]);
+  if (!root.isConnected) return;
+  const branches = (br.items || []).map((b) => b.sube_adi);
+  const vehOpts = (fl.vehicles || []).map((v) => ({
+    val: v.plaka,
+    lbl: `${v.plaka} — ${v.arac_tipi} (${v.durum})`,
+  }));
+  const couriers = (fl.couriers || []).map((c) => c.ad_soyad);
+  const activeTests = (sh.items || []).filter((x) => x.durum !== "Teslim Edildi").slice(0, 6);
+
+  S.qsState = { ok: 0, err: 0, kg: 0, desi: 0 };
+
+  root.innerHTML = `
+    <div class="qs-kpi-row">
+      <div class="qs-kpi-card">
+        <div class="qs-kpi-bar" style="background:#16A34A"></div>
+        <div class="qs-kpi-lbl">Başarılı Okutma</div>
+        <div id="qs-s-ok" class="qs-kpi-val" style="color:#16A34A">0</div>
+      </div>
+      <div class="qs-kpi-card">
+        <div class="qs-kpi-bar" style="background:#E11D48"></div>
+        <div class="qs-kpi-lbl">Hatalı / Engellenen</div>
+        <div id="qs-s-err" class="qs-kpi-val" style="color:#E11D48">0</div>
+      </div>
+      <div class="qs-kpi-card">
+        <div class="qs-kpi-bar" style="background:#EA580C"></div>
+        <div class="qs-kpi-lbl">Toplam İşlenen Ağırlık</div>
+        <div id="qs-s-kg" class="qs-kpi-val" style="color:#EA580C">0.0 kg</div>
+      </div>
+      <div class="qs-kpi-card">
+        <div class="qs-kpi-bar" style="background:#0D9488"></div>
+        <div class="qs-kpi-lbl">Toplam İşlenen Desi</div>
+        <div id="qs-s-desi" class="qs-kpi-val" style="color:#0D9488">0.0 desi</div>
+      </div>
+    </div>
+
+    <div class="qs-card">
+      <div class="qs-card-hdr">
+        <div class="qs-card-title">⚙️ &nbsp;İstasyon Hedef Profili (Okutulan her kargoya otomatik uygulanır)</div>
+        <label class="qs-switch-wrap">
+          <input id="qs-sound" type="checkbox" checked />
+          <span class="qs-switch-track"><span class="qs-switch-thumb"></span></span>
+          <span class="qs-switch-lbl">🔊 Sesli Onay (Bip)</span>
+        </label>
+      </div>
+      <div class="qs-profile-grid">
+        <div>
+          <label>Uygulanacak Durum *</label>
+          <div class="qs-sel-wrap"><select id="qs-st" class="qs-select">${opts(S.meta.statuses, "Aktarma Merkezinde")}</select><span class="qs-sel-cap" aria-hidden="true">▾</span></div>
+        </div>
+        <div>
+          <label>Bulunduğu İl (81 İl) *</label>
+          <div class="qs-sel-wrap"><select id="qs-il" class="qs-select">${opts(S.meta.cities_sorted, "İstanbul")}</select><span class="qs-sel-cap" aria-hidden="true">▾</span></div>
+        </div>
+        <div>
+          <label>Şube / Aktarma Merkezi *</label>
+          <div class="qs-sel-wrap"><select id="qs-sb" class="qs-select">${opts(branches, branches[0] || "")}</select><span class="qs-sel-cap" aria-hidden="true">▾</span></div>
+        </div>
+        <div>
+          <label>Atanacak Araç Plakası</label>
+          <div class="qs-sel-wrap">
+            <select id="qs-veh" class="qs-select">
+              <option value="">(Mevcut Aracı Koru)</option>
+              ${vehOpts.map((v) => `<option value="${esc(v.val)}">${esc(v.lbl)}</option>`).join("")}
+            </select>
+            <span class="qs-sel-cap" aria-hidden="true">▾</span>
+          </div>
+        </div>
+        <div>
+          <label>Kurye / Sorumlu</label>
+          <div class="qs-sel-wrap">
+            <select id="qs-cour" class="qs-select">
+              <option value="">(Mevcut Kuryeyi Koru)</option>
+              ${opts(couriers)}
+            </select>
+            <span class="qs-sel-cap" aria-hidden="true">▾</span>
+          </div>
+        </div>
+        <div class="qs-note-span">
+          <label>Seri Tarama Açıklama Notu</label>
+          <input id="qs-note" type="text" value="Hızlı Okut-Geç İstasyonu ile seri tarama yapıldı." placeholder="Örn. Gece aktarma bandından seri taramayla kabul edildi" />
+        </div>
+      </div>
+    </div>
+
+    <div class="qs-scan-card">
+      <div class="qs-scan-title">⚡ &nbsp;Barkod / QR Okutun veya Takip Numarasını Yazıp ENTER'a Basın</div>
+      <div class="qs-scan-row">
+        <input id="qs-in" class="qs-scan-input" placeholder="KRG-2026-XXXXXX okutun ve ENTER basın..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();qsScan();}" />
+        <button type="button" class="btn qs-btn-scan" onclick="qsScan()">⚡ Okut &amp; Güncelle</button>
+        <button type="button" class="btn qs-btn-cam" onclick="openCameraQrModal()">📷 Kamera QR</button>
+      </div>
+      <div id="qs-banner" class="qs-banner">Hazır — Barkod okuyucu veya klavyeden takip numarası bekleniyor.</div>
+      ${
+        activeTests.length
+          ? `<div class="qs-chips-row"><span class="qs-chips-lbl">Hızlı Test Kargoları:</span>${activeTests
+              .map((t) => `<button type="button" class="qs-chip" onclick="qsScan('${esc(t.takip_no)}')">${esc(t.takip_no)}</button>`)
+              .join("")}</div>`
+          : ""
+      }
+    </div>
+
+    <div class="qs-tbl-card">
+      <table class="qs-tbl">
+        <thead>
+          <tr>
+            <th>Saat</th>
+            <th>Takip No</th>
+            <th>Sonuç</th>
+            <th>Önceki Durum</th>
+            <th>Yeni Durum</th>
+            <th>Şube / İl</th>
+            <th>Araç Plaka</th>
+            <th>Detay</th>
+          </tr>
+        </thead>
+        <tbody id="qs-log"></tbody>
+      </table>
+    </div>`;
+
+  setTimeout(() => {
+    if ($("qs-in")) $("qs-in").focus();
+  }, 50);
+};
+
+function _updateQsStats() {
+  const st = S.qsState || { ok: 0, err: 0, kg: 0, desi: 0 };
+  if ($("qs-s-ok")) $("qs-s-ok").textContent = String(st.ok);
+  if ($("qs-s-err")) $("qs-s-err").textContent = String(st.err);
+  if ($("qs-s-kg")) $("qs-s-kg").textContent = `${st.kg.toFixed(1)} kg`;
+  if ($("qs-s-desi")) $("qs-s-desi").textContent = `${st.desi.toFixed(1)} desi`;
+}
+
+async function qsScan(rawCode = null) {
+  const inp = $("qs-in");
+  const code = (rawCode !== null ? String(rawCode) : inp ? inp.value : "").trim().toUpperCase();
+  if (inp) inp.value = "";
+  if (!code) return;
+
+  const nowT = new Date().toLocaleTimeString("tr-TR", { hour12: false });
+  const newSt = $("qs-st") ? $("qs-st").value : "Aktarma Merkezinde";
+  const newIl = $("qs-il") ? $("qs-il").value : "İstanbul";
+  const newSb = $("qs-sb") ? $("qs-sb").value : "";
+  const plate = $("qs-veh") ? $("qs-veh").value : "";
+  const courier = $("qs-cour") ? $("qs-cour").value : "";
+  const note = $("qs-note") ? $("qs-note").value.trim() : "";
+  const banner = $("qs-banner");
+  const log = $("qs-log");
+
+  try {
+    const r = await api("/api/quick-scan", {
+      method: "POST",
+      body: {
+        tracking_no: code,
+        durum: newSt,
+        mevcut_il: newIl,
+        mevcut_sube: newSb,
+        arac_plaka: plate,
+        kurye_adi: courier,
+        aciklama: note || "Hızlı Okut-Geç İstasyonu ile seri tarama yapıldı.",
+      },
+    });
+    const sh = r.shipment;
+    const oldSt = r.old_status || "-";
+    S.qsState.ok += 1;
+    S.qsState.kg += Number(sh.agirlik) || 0;
+    S.qsState.desi += Number(sh.desi) || 0;
+    _updateQsStats();
+    S.prefetch.delete("A:" + code);
+    playScanBeep(true);
+    if (banner) {
+      banner.style.color = "var(--success)";
+      banner.textContent = `✔  ${code} başarıyla güncellendi: ${oldSt} → ${sh.durum} (${sh.mevcut_sube})`;
+    }
+    if (log) {
+      log.insertAdjacentHTML(
+        "afterbegin",
+        `<tr class="row-delivered">
+          <td>${esc(nowT)}</td>
+          <td><b>${esc(code)}</b></td>
+          <td><b>✔ Güncellendi</b></td>
+          <td>${esc(oldSt)}</td>
+          <td>${esc(sh.durum)}</td>
+          <td>${esc(sh.mevcut_il)} / ${esc(sh.mevcut_sube)}</td>
+          <td>${esc(sh.arac_plaka || "-")}</td>
+          <td>${fmtNum(sh.agirlik)} kg / ${fmtNum(sh.desi)} desi</td>
+        </tr>`
+      );
+    }
+    refreshNotifCount();
   } catch (e) {
-    log.insertAdjacentHTML("afterbegin", `<div class="card mb6" style="padding:9px;background:var(--danger-bg)">✖ <b>${esc(tn)}</b> — ${esc(e.message)}</div>`);
+    S.qsState.err += 1;
+    _updateQsStats();
+    playScanBeep(false);
+    const msg = e.message || "İşlem başarısız";
+    const notFound = msg.toLowerCase().includes("bulunamad");
+    if (banner) {
+      banner.style.color = "var(--danger)";
+      banner.textContent = notFound ? `❌  '${code}' takip numaralı gönderi bulunamadı!` : `⚠️  ${code} engellendi: ${msg}`;
+    }
+    if (log) {
+      log.insertAdjacentHTML(
+        "afterbegin",
+        `<tr class="row-delayed">
+          <td>${esc(nowT)}</td>
+          <td><b>${esc(code)}</b></td>
+          <td><b>${notFound ? "❌ Bulunamadı" : "⚠ Engellendi"}</b></td>
+          <td>-</td>
+          <td>${notFound ? "-" : esc(newSt)}</td>
+          <td>${notFound ? "-" : esc(newIl + " / " + newSb)}</td>
+          <td>${notFound ? "-" : esc(plate || "-")}</td>
+          <td>${esc(msg)}</td>
+        </tr>`
+      );
+    }
   }
-  $("qs-in").focus();
+  if (inp) inp.focus();
+}
+
+function stopCameraQr() {
+  if (S._qrTimer) {
+    clearInterval(S._qrTimer);
+    S._qrTimer = null;
+  }
+  if (S._qrStream) {
+    S._qrStream.getTracks().forEach((t) => t.stop());
+    S._qrStream = null;
+  }
+}
+
+async function openCameraQrModal() {
+  stopCameraQr();
+  openModal(
+    "📷 Kamera Barkod / QR Okuyucu",
+    `<div id="qr-cam-box" class="card" style="padding:10px;text-align:center">
+       <video id="qr-video" autoplay playsinline muted style="width:100%;max-height:290px;border-radius:10px;background:#000;display:none"></video>
+       <div id="qr-cam-status" class="muted sm" style="padding:18px 8px">📷 Kamera başlatılıyor...</div>
+     </div>
+     <div class="row gap mt10">
+       <input id="qr-manual" type="text" placeholder="Veya barkod/QR metnini buraya yapıştırın..." onkeydown="if(event.key==='Enter'){const v=this.value.trim();stopCameraQr();closeModal();if(v)qsScan(v);}" />
+       <button class="btn btn-success" onclick="const v=$('qr-manual').value.trim();stopCameraQr();closeModal();if(v)qsScan(v);">Okut</button>
+     </div>`
+  );
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $("qr-cam-status").innerHTML = "⚠️ Bu tarayıcıda kamera erişimi desteklenmiyor veya HTTPS gerekiyor. Aşağıdan manuel takip numarası girebilirsiniz.";
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    S._qrStream = stream;
+    const vid = $("qr-video");
+    if (!vid) {
+      stopCameraQr();
+      return;
+    }
+    vid.srcObject = stream;
+    vid.style.display = "block";
+    if ("BarcodeDetector" in window) {
+      const detector = new window.BarcodeDetector({ formats: ["qr_code", "code_128", "code_39", "ean_13"] });
+      $("qr-cam-status").textContent = "✔ Kamera hazır — Kargo etiketi üzerindeki QR veya barkodu kameraya tutun.";
+      S._qrTimer = setInterval(async () => {
+        if (!vid.isConnected || vid.readyState < 2) return;
+        try {
+          const codes = await detector.detect(vid);
+          if (codes && codes.length) {
+            const raw = String(codes[0].rawValue || "");
+            const m = raw.match(/(?:KRG|ANL)-[A-Z0-9-]+/i);
+            const found = (m ? m[0] : raw.split("|")[0]).trim().toUpperCase();
+            if (found) {
+              stopCameraQr();
+              closeModal();
+              qsScan(found);
+            }
+          }
+        } catch (_e) {}
+      }, 320);
+    } else {
+      $("qr-cam-status").textContent = "📷 Kamera açıldı; bu tarayıcı yerel BarcodeDetector desteklemediği için barkodu okuyucuyla veya alttaki kutudan girebilirsiniz.";
+    }
+  } catch (_err) {
+    if ($("qr-cam-status")) {
+      $("qr-cam-status").innerHTML = "⚠️ Kamera bulunamadı veya erişim izni verilmedi. Fiziksel barkod okuyucuyla doğrudan okutabilir ya da aşağıya takip no yazabilirsiniz.";
+    }
+  }
 }
 
 // --- 7.7 KURYE PANELİ ---

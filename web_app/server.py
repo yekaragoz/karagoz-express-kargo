@@ -1117,18 +1117,19 @@ def api_quick_scan(body: QuickScanIn, actor: Dict[str, Any] = Depends(require_st
     sh = s.db.get_shipment_by_tracking(body.tracking_no)
     if not sh:
         raise HTTPException(status_code=404, detail=f"'{body.tracking_no}' takip numaralı kargo bulunamadı.")
+    old_status = sh["durum"]
     try:
         s.db.update_shipment_operation(
             actor, sh["id"], body.durum, body.mevcut_il, body.mevcut_sube.strip(),
             body.arac_plaka.strip().upper() or sh.get("arac_plaka", ""),
             body.kurye_adi.strip() or sh.get("kurye_adi", ""),
-            now_iso() if body.durum == "Çıkış Şubesinden Yola Çıktı" else sh.get("kalkis_zamani", ""),
-            now_iso() if body.durum in ("Aktarma Merkezinde", "Varış Şubesinde", "Teslim Edildi") else "",
+            now_iso() if body.durum in ("Çıkış Şubesinden Yola Çıktı", "Dağıtıma Çıktı") else (sh.get("kalkis_zamani") or now_iso()),
+            now_iso() if body.durum in ("Aktarma Merkezinde", "Varış Şubesinde", "Teslim Edildi") else (sh.get("varis_zamani") or ""),
             sh["tahmini_teslimat"],
-            body.aciklama.strip() or f"[Hızlı Okut-Geç] {body.mevcut_sube} ({body.mevcut_il}) — {body.durum}",
+            body.aciklama.strip() or "Hızlı Okut-Geç İstasyonu ile seri tarama yapıldı.",
         )
-        s.db.log_audit(actor, "Seri Barkod İstasyonu", f"Web Hızlı Okut-Geç: {sh['takip_no']} -> {body.durum}", tracking_no=sh["takip_no"])
-        return {"ok": True, "shipment": _enrich_shipment(s.db.get_shipment_by_id(sh["id"]))}
+        s.db.log_audit(actor, "Seri Barkod İstasyonu", f"Web Hızlı Okut-Geç: {old_status} -> {body.durum} ({body.mevcut_sube})", tracking_no=sh["takip_no"])
+        return {"ok": True, "old_status": old_status, "shipment": _enrich_shipment(s.db.get_shipment_by_id(sh["id"]))}
     except Exception as exc:
         _handle_err(exc)
 
